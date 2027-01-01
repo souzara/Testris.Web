@@ -1,6 +1,6 @@
 # Testris.Web
 
-Jogo de blocos para navegador, feito em TypeScript, Vite e Canvas, sem framework. Os testes usam Vitest.
+Jogo de blocos para navegador, feito em TypeScript, Vite e Canvas, sem framework. Os testes usam Vitest e, no navegador, Playwright.
 
 ## Como rodar
 
@@ -13,12 +13,26 @@ O projeto usa o **Node 24.24.0**, fixado em [`.nvmrc`](.nvmrc). O mínimo aceito
 | `npm run build` | Verifica os tipos e gera o site em `dist` |
 | `npm run preview` | Serve localmente o site já compilado |
 | `npm test` | Roda os testes, sem navegador |
+| `npm run test:e2e` | Roda os testes de navegador |
+
+### Testes de navegador
+
+Usam o Chromium do Playwright, que precisa ser instalado uma vez e de novo quando a versão do Playwright mudar:
+
+```sh
+npx playwright install chromium
+npm run test:e2e
+```
+
+O comando abre o próprio servidor, na porta 4317. Ele não faz parte do `npm test` nem da publicação.
 
 ## Estrutura
 
 - `src/rules`: regras do jogo. Não depende do desenho, do Canvas nem da página.
+- `src/input`: teclado, repetição de tecla e avanço do tempo. Também não depende da página.
 - `src/render`: desenho no Canvas.
-- `src/main.ts`: liga as regras e o desenho à página.
+- `src/main.ts`: liga as regras, o teclado e o desenho à página.
+- `e2e`: testes de navegador.
 
 ## Publicação
 

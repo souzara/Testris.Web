@@ -8,7 +8,59 @@
     <link rel="stylesheet" href="/src/style.css" />
   </head>
   <body>
-    <canvas id="game" width="480" height="640" role="img" aria-label="Área do jogo"></canvas>
+    <main class="layout">
+      <div class="playfield">
+        <canvas id="game" width="270" height="540" role="img" aria-label="Tabuleiro do jogo"></canvas>
+
+        <section id="panel-ready" class="panel" aria-labelledby="title-ready">
+          <h1 id="title-ready">Testris</h1>
+          <div data-controls></div>
+          <button type="button" data-start>Jogar</button>
+        </section>
+
+        <section id="panel-paused" class="panel" aria-labelledby="title-paused" hidden>
+          <h2 id="title-paused">Jogo pausado</h2>
+          <p class="hint"><kbd>P</kbd> ou <kbd>Esc</kbd> para continuar</p>
+          <p class="hint"><kbd>R</kbd> para reiniciar</p>
+          <div data-controls></div>
+        </section>
+
+        <section id="panel-game-over" class="panel" aria-labelledby="title-game-over" hidden>
+          <h2 id="title-game-over">Fim de jogo</h2>
+          <dl class="stats">
+            <div><dt>Pontos</dt><dd data-stat="score">0</dd></div>
+            <div><dt>Nível</dt><dd data-stat="level">1</dd></div>
+            <div><dt>Linhas</dt><dd data-stat="lines">0</dd></div>
+          </dl>
+          <button type="button" data-start>Jogar de novo</button>
+        </section>
+      </div>
+
+      <aside aria-label="Placar">
+        <dl id="scoreboard" class="stats">
+          <div><dt>Pontos</dt><dd data-stat="score">0</dd></div>
+          <div><dt>Nível</dt><dd data-stat="level">1</dd></div>
+          <div><dt>Linhas</dt><dd data-stat="lines">0</dd></div>
+        </dl>
+      </aside>
+    </main>
+
+    <!-- Tabela única de controles, copiada para os painéis de início e de pausa. -->
+    <template id="controls">
+      <table class="controls">
+        <caption>Controles</caption>
+        <tbody>
+          <tr><th scope="row">Mover para os lados</th><td><kbd>←</kbd> <kbd>→</kbd></td></tr>
+          <tr><th scope="row">Acelerar a queda</th><td><kbd>↓</kbd></td></tr>
+          <tr><th scope="row">Derrubar de uma vez</th><td><kbd>Espaço</kbd></td></tr>
+          <tr><th scope="row">Girar à direita</th><td><kbd>↑</kbd> ou <kbd>X</kbd></td></tr>
+          <tr><th scope="row">Girar à esquerda</th><td><kbd>Z</kbd></td></tr>
+          <tr><th scope="row">Pausar e continuar</th><td><kbd>P</kbd> ou <kbd>Esc</kbd></td></tr>
+          <tr><th scope="row">Reiniciar (na pausa)</th><td><kbd>R</kbd></td></tr>
+          <tr><th scope="row">Começar e jogar de novo</th><td><kbd>Enter</kbd></td></tr>
+        </tbody>
+      </table>
+    </template>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>
