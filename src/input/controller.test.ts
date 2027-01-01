@@ -1,0 +1,177 @@
+import { describe, expect, test } from 'vitest';
+import { createGame, type GameState } from '../rules/game';
+import { GameController } from './controller';
+import type { KeyAction } from './keyboard';
+
+/** Sorteio que sempre devolve a peça T, que nasce com a caixa na coluna 3. */
+const randomT = () => 2.5 / 7;
+
+function started(): GameController {
+  const controller = new GameController(randomT);
+  controller.press('start');
+  return controller;
+}
+
+const column = (controller: GameController) => controller.game.piece?.x;
+const row = (controller: GameController) => controller.game.piece?.y;
+
+describe('repetição lateral', () => {
+  test('move na hora, repete após 170 ms e depois a cada 30 ms', () => {
+    const controller = started();
+    controller.press('left');
+    expect(column(controller)).toBe(2);
+    controller.advance(169);
+    expect(column(controller)).toBe(2);
+    controller.advance(1);
+    expect(column(controller)).toBe(1);
+    controller.advance(30);
+    expect(column(controller)).toBe(0);
+  });
+
+  test('um só avanço aplica todas as repetições do intervalo', () => {
+    const controller = started();
+    controller.press('right');
+    controller.advance(200);
+    expect(column(controller)).toBe(6);
+  });
+
+  test('com as duas direções, vale a última pressionada', () => {
+    const controller = started();
+    controller.press('left');
+    controller.press('right');
+    expect(column(controller)).toBe(3);
+    controller.advance(170);
+    expect(column(controller)).toBe(4);
+    controller.release('right');
+    expect(column(controller)).toBe(4);
+    controller.advance(170);
+    expect(column(controller)).toBe(3);
+  });
+
+  test('continua de uma peça para a próxima', () => {
+    const controller = started();
+    controller.press('left');
+    controller.advance(160);
+    controller.press('hardDrop');
+    expect(column(controller)).toBe(3);
+    controller.advance(10);
+    expect(column(controller)).toBe(2);
+  });
+
+  test('queda e movimento dão o mesmo resultado a 60 Hz e a 144 Hz', () => {
+    const play = (hz: number) => {
+      const controller = started();
+      const hold = (action: KeyAction, seconds: number) => {
+        controller.press(action);
+        for (let frame = 0; frame < hz * seconds; frame++) {
+          controller.advance(1000 / hz);
+        }
+        controller.release(action);
+      };
+      hold('left', 1);
+      hold('softDrop', 1);
+      hold('right', 1);
+      return controller.game;
+    };
+    const slow = play(60);
+    const fast = play(144);
+    expect(slow.piece).toEqual(fast.piece);
+    expect(slow.board).toEqual(fast.board);
+    expect(slow.score).toBe(fast.score);
+  });
+});
+
+describe('teclas presas', () => {
+  test('a repetição do sistema nunca executa uma ação', () => {
+    const controller = new GameController(randomT);
+    controller.press('start', true);
+    expect(controller.game.status).toBe('ready');
+    controller.press('start');
+    const before = controller.game;
+    for (const action of ['left', 'softDrop', 'hardDrop', 'rotateRight', 'rotateLeft', 'togglePause'] as const) {
+      controller.press(action, true);
+    }
+    expect(controller.game).toEqual(before);
+    controller.press('togglePause');
+    controller.press('togglePause', true);
+    controller.press('restart', true);
+    expect(controller.game.status).toBe('paused');
+  });
+
+  test('acelerar vale enquanto a tecla está pressionada', () => {
+    const controller = started();
+    controller.press('softDrop');
+    controller.advance(100);
+    expect(row(controller)).toBe(21);
+    controller.release('softDrop');
+    controller.advance(100);
+    expect(row(controller)).toBe(21);
+  });
+
+  test('pausar limpa as teclas, e elas precisam de um novo toque', () => {
+    const controller = started();
+    controller.press('left');
+    controller.press('softDrop');
+    controller.pause();
+    controller.press('right');
+    controller.press('softDrop');
+    controller.advance(5000);
+    controller.press('togglePause');
+    controller.advance(500);
+    expect(controller.game).toMatchObject({ status: 'playing', score: 0, piece: { x: 2, y: 19 } });
+  });
+
+  test('o fim da partida limpa as teclas', () => {
+    const controller = started();
+    while (controller.game.status === 'playing') {
+      controller.press('left');
+      controller.press('hardDrop');
+    }
+    controller.press('start');
+    controller.advance(500);
+    expect(controller.game).toMatchObject({ status: 'playing', piece: { x: 3, y: 19 } });
+  });
+});
+
+describe('ciclo da partida', () => {
+  test('R só reinicia na pausa', () => {
+    const controller = started();
+    controller.press('hardDrop');
+    const before = controller.game;
+    controller.press('restart');
+    expect(controller.game).toBe(before);
+    controller.press('togglePause');
+    controller.press('restart');
+    expect(controller.game).toEqual(started().game);
+  });
+
+  test('a pausa automática só vale durante a partida', () => {
+    const ready = new GameController(randomT);
+    ready.pause();
+    expect(ready.game.status).toBe('ready');
+
+    const controller = started();
+    controller.pause();
+    controller.pause();
+    expect(controller.game.status).toBe('paused');
+  });
+
+  test('uma peça com o tempo vencido no ar se fixa quando um movimento a apoia', () => {
+    // Livre na coluna 6 e apoiada na coluna 7, sobre um bloco na parede direita.
+    const game = createGame();
+    const initial: GameState = {
+      ...game,
+      status: 'playing',
+      board: game.board.map((cells, y) =>
+        y === 32 ? cells.map((_, x) => (x === 9 ? 'I' : null)) : cells,
+      ),
+      piece: { type: 'T', rotation: '0', x: 6, y: 30 },
+      lowestRow: 31,
+      lockResets: 15,
+      lockElapsed: 600,
+    };
+    const controller = new GameController(randomT, initial);
+    controller.press('right');
+    expect(controller.game.board[31][9]).toBe('T');
+  });
+});
