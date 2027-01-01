@@ -19,67 +19,26 @@ O projeto usa o **Node 24.24.0**, fixado em [`.nvmrc`](.nvmrc). O mínimo aceito
 - `src/rules`: regras do jogo. Não depende do desenho, do Canvas nem da página.
 - `src/render`: desenho no Canvas.
 - `src/main.ts`: liga as regras e o desenho à página.
-- `scripts`: scripts usados na publicação.
 
 ## Publicação
 
-Cada envio (push) em uma branch dispara o workflow [`Publicação`](.github/workflows/publish.yml), que testa, compila e envia o site pronto ao Cloudflare Pages, nesta ordem. Se os testes ou o build falharem, nada é publicado. Tags não publicam.
+Cada envio (push) em uma branch dispara o workflow [`Publicação`](.github/workflows/publish.yml), que testa e compila o projeto, nesta ordem.
 
-- A `main` atualiza o site principal.
-- As outras branches publicam só a própria prévia, sem alterar o site principal.
+- Na `main`, se os testes e o build passarem, o site é publicado no GitHub Pages: <https://souzara.github.io/Testris.Web/>. Se algum falhar, o site continua como estava.
+- As outras branches só testam e compilam. Para ver uma delas antes do merge, rode o projeto localmente.
+- Tags não disparam o workflow.
 
-**Onde encontrar o link:** no GitHub, abra **Actions**, escolha a execução da branch e veja o resumo (**Summary**). O link da prévia é fixo: a cada novo envio, mostra a versão mais recente.
+**Onde encontrar o link:** no GitHub, abra **Actions**, escolha a execução da `main` e veja o resumo (**Summary**).
 
-O link usa um nome de até 28 caracteres, com um sufixo calculado a partir do nome original da branch, para que nomes parecidos não dividam o mesmo endereço. Para ver o nome de uma branch:
-
-```sh
-node scripts/preview-name.ts minha/branch
-```
-
-Bom saber:
-
-- As prévias ficam abertas a quem tiver o link e não são apagadas junto com a branch.
-- Um novo envio cancela a execução anterior da mesma branch. O GitHub ignora maiúsculas nesse controle: se duas branches que só diferem por maiúsculas receberem envios ao mesmo tempo, uma execução cancela a outra. Os links continuam separados; basta executar de novo a que foi cancelada.
-- Executar de novo uma execução antiga publica a versão antiga.
+Um novo envio cancela a execução anterior da mesma branch. Executar de novo uma execução antiga da `main` publica a versão antiga.
 
 ## Configuração manual
 
-Feita uma única vez, pelo responsável. Sem ela, os testes e o build rodam, e a publicação falha dizendo o que falta. Nunca grave credenciais no repositório.
+Feita uma única vez, pelo responsável, de preferência antes do primeiro envio à `main`. Não há token nem credencial para cadastrar.
 
-### 1. Criar o projeto no Cloudflare
+1. No repositório, abra **Settings > Pages**.
+2. Em **Build and deployment > Source**, escolha **GitHub Actions**.
 
-Crie o projeto em Direct Upload, com a `main` como branch de produção. **Não conecte o repositório ao Cloudflare**: ele publicaria sem passar pelos testes.
+Sem isso, os testes e o build rodam, mas a publicação falha. Depois de configurar, execute de novo a última execução da `main` em **Actions**.
 
-```sh
-npx wrangler@4.177.0 login
-npx wrangler@4.177.0 pages project create NOME-DO-PROJETO --production-branch main
-```
-
-O Wrangler exige o Node 22.19 ou mais recente; a versão do `.nvmrc` atende.
-
-### 2. Criar o token
-
-1. No painel do Cloudflare, abra **My Profile > API Tokens > Create Token > Create Custom Token**.
-2. Em **Permissions**, adicione só **Account > Cloudflare Pages > Edit**.
-3. Em **Account Resources**, selecione só a conta do projeto.
-4. Crie o token e copie o valor, que aparece uma única vez.
-
-Anote também o **Account ID**, exibido em **Workers & Pages** no painel.
-
-### 3. Cadastrar no GitHub
-
-No repositório, abra **Settings > Secrets and variables > Actions**:
-
-| Nome | Aba | Valor |
-| --- | --- | --- |
-| `CLOUDFLARE_API_TOKEN` | Secrets | Token criado no passo 2 |
-| `CLOUDFLARE_ACCOUNT_ID` | Secrets | Account ID do Cloudflare |
-| `CLOUDFLARE_PROJECT_NAME` | Variables | Nome do projeto criado no passo 1 |
-
-Depois, faça um envio em qualquer branch ou execute de novo a última execução em **Actions**.
-
-Para conferir localmente se as três variáveis de ambiente estão definidas, sem exibir os valores:
-
-```sh
-node scripts/check-deploy-config.ts
-```
+No plano gratuito do GitHub, o Pages exige que o repositório seja público.
