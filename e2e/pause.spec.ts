@@ -13,6 +13,7 @@ import {
   ready,
   returnToWindow,
   setTabHidden,
+  spawned,
   squareAt,
   startGame,
 } from './game-page';
@@ -23,7 +24,7 @@ test('na pausa, a peça não cai nem responde, e a queda continua do mesmo ponto
   await page.keyboard.press('p');
   const before = await blocks(page);
 
-  for (const key of ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'x', 'z', 'Space', 'Enter']) {
+  for (const key of ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'x', 'z', 'c', 'Space', 'Enter']) {
     await page.keyboard.press(key);
   }
   await page.keyboard.down('ArrowDown');
@@ -53,7 +54,7 @@ test('o tempo de ajuste restante é preservado na pausa', async ({ page }) => {
   await page.clock.runFor(200 - FRAME_MS);
   expect(await blocks(page)).toEqual(squareAt(4, 18));
   await page.clock.runFor(2 * FRAME_MS);
-  expect(await blocks(page)).toEqual([...squareAt(4, -1), ...squareAt(4, 18)]);
+  expect(await blocks(page)).toEqual([...spawned('I'), ...squareAt(4, 18)]);
 });
 
 test('o painel de pausa indica como continuar, como reiniciar e os controles', async ({ page }) => {

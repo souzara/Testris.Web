@@ -1,46 +1,42 @@
 import { expect, test } from '@playwright/test';
 import {
   blocks,
+  DROPS_TO_LOSE,
   expectPlaying,
   expectStats,
   gameOver,
   loseGame,
+  MATCH_BAGS,
+  MATCH_ROUNDS,
   openGame,
+  play,
   pressTimes,
   ready,
+  shownPieces,
+  spawned,
   squareAt,
   startGame,
 } from './game-page';
 
 test('uma partida completa, da abertura até jogar de novo', async ({ page }) => {
-  await openGame(page);
+  await openGame(page, ...MATCH_BAGS);
   await expect(ready(page).getByRole('heading', { name: 'Testris' })).toBeVisible();
   await expect(ready(page).getByRole('table', { name: 'Controles' })).toBeVisible();
   await ready(page).getByRole('button', { name: 'Jogar' }).click();
   await expectPlaying(page);
   await expectStats(page, 0, 1, 0);
 
-  // Cinco peças O lado a lado: 19 linhas de queda cada (38 pontos) e 2 linhas completas (300).
-  for (let round = 1; round <= 5; round++) {
-    for (const [key, times] of [
-      ['ArrowLeft', 4],
-      ['ArrowLeft', 2],
-      ['ArrowRight', 0],
-      ['ArrowRight', 2],
-      ['ArrowRight', 4],
-    ] as const) {
-      await pressTimes(page, key, times);
-      await page.keyboard.press('Space');
-    }
-    await expectStats(page, round * 490, round === 5 ? 2 : 1, round * 2);
-    expect(await blocks(page)).toEqual(squareAt(4, -1));
+  for (const [index, { moves, score, level, next }] of MATCH_ROUNDS.entries()) {
+    await play(page, moves);
+    await expectStats(page, score, level, (index + 1) * 4);
+    expect(await blocks(page)).toEqual(spawned(next));
   }
 
-  // Cada peça O empilhada no centro cai duas linhas a menos que a anterior, de 19 até 1.
+  // Derrubadas no centro, as peças caem cada vez menos linhas, de 19 até nenhuma.
   await loseGame(page);
-  const score = 2450 + 2 * (19 + 17 + 15 + 13 + 11 + 9 + 7 + 5 + 3 + 1);
+  const score = 2702 + 2 * (19 + 17 + 15 + 13 + 11 + 10 + 8 + 6 + 5 + 3 + 1);
   await expect(gameOver(page).getByRole('heading', { name: 'Fim de jogo' })).toBeVisible();
-  await expectStats(page, score, 2, 10, '#panel-game-over');
+  await expectStats(page, score, 2, 12, '#panel-game-over');
 
   await gameOver(page).getByRole('button', { name: 'Jogar de novo' }).click();
   await expectPlaying(page);
@@ -51,20 +47,24 @@ test('uma partida completa, da abertura até jogar de novo', async ({ page }) =>
 test('a partida continua com uma peça parcialmente visível e termina quando a nova não cabe', async ({
   page,
 }) => {
-  await startGame(page, 'OOOOOOOOOTO');
-  await pressTimes(page, 'Space', 9);
-  await page.keyboard.press('ArrowUp');
+  await startGame(page, 'ZJILTOS', 'JSLTIOZ');
+  await pressTimes(page, 'Space', 10);
+  await expectPlaying(page);
+  const queue = await shownPieces(page, '#queue');
   await page.keyboard.press('Space');
-  // A T ficou com um bloco acima da área visível, no lugar em que a nova O nasceria.
+  // A T ficou com um bloco acima da área visível, no lugar em que a I nasceria.
   await expect(gameOver(page)).toBeVisible();
-  expect(await blocks(page)).toHaveLength(9 * 4 + 3);
+  expect(await blocks(page)).toHaveLength(10 * 4 + 3);
+  // A I não entrou em jogo: continua no topo da fila.
+  expect(queue).toBe('IOZZJ');
+  expect(await shownPieces(page, '#queue')).toBe(queue);
 });
 
 test('depois de clicar em "Jogar", Espaço e Enter executam uma única ação', async ({ page }) => {
   await openGame(page);
   await ready(page).getByRole('button').click();
   await page.keyboard.press('Space');
-  const once = [...squareAt(4, -1), ...squareAt(4, 18)];
+  const once = [...spawned('I'), ...squareAt(4, 18)];
   expect(await blocks(page)).toEqual(once);
   await expectStats(page, 38, 1, 0);
   await page.keyboard.press('Enter');
@@ -97,7 +97,8 @@ for (const key of ['Enter', 'Space']) {
 
   test(`perder com ${key} pressionado não inicia outra partida`, async ({ page }) => {
     await startGame(page);
-    await pressTimes(page, 'Space', 10);
+    await pressTimes(page, 'Space', DROPS_TO_LOSE - 1);
+    await expectPlaying(page);
     await page.keyboard.down(key);
     await page.keyboard.down('Space');
     await expect(gameOver(page)).toBeVisible();

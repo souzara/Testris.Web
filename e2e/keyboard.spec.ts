@@ -8,12 +8,12 @@ import {
   loseGame,
   openGame,
   paused,
+  spawned,
   squareAt,
   startGame,
 } from './game-page';
 
 test.describe('ação de cada tecla', () => {
-  const spawned = ['3,0', '4,0', '5,0'];
   const turnedRight = ['4,1', '4,2', '5,2', '4,3'];
   const turnedLeft = ['4,1', '3,2', '4,2', '4,3'];
 
@@ -25,7 +25,9 @@ test.describe('ação de cada tecla', () => {
     ['X', turnedRight],
     ['z', turnedLeft],
     ['Z', turnedLeft],
-    ['Space', [...spawned, '4,18', '3,19', '4,19', '5,19']],
+    ['c', spawned('I')],
+    ['C', spawned('I')],
+    ['Space', [...spawned('I'), '4,18', '3,19', '4,19', '5,19']],
   ] as const) {
     test(`${key} age sobre a peça`, async ({ page }) => {
       await startGame(page, 'T');
@@ -67,7 +69,7 @@ test.describe('ação de cada tecla', () => {
       await page.keyboard.press('Space');
       await page.keyboard.press(key);
       await expectStats(page, 38, 1, 0);
-      expect(await blocks(page)).toHaveLength(6);
+      expect(await blocks(page)).toHaveLength(4 + 4);
 
       await page.keyboard.press('p');
       await page.keyboard.press(key);
@@ -106,7 +108,7 @@ test('nenhuma tecla do jogo rola a página, em qualquer estado', async ({ page }
       await expect(page.locator('body'), key).toHaveAttribute('data-blocked', 'true');
     }
   };
-  const common = ['ArrowLeft', 'ArrowRight', 'ArrowDown', 'ArrowUp', 'x', 'z', 'Space'];
+  const common = ['ArrowLeft', 'ArrowRight', 'ArrowDown', 'ArrowUp', 'x', 'z', 'c', 'Space'];
 
   await expectBlocked([...common, 'r', 'p', 'Escape', 'Enter']);
   await expectPlaying(page);
@@ -128,7 +130,7 @@ test('atalhos com Ctrl, Alt ou Cmd ficam com o navegador, jogando e na pausa', a
   await startGame(page);
   const sendShortcuts = () =>
     page.evaluate(() => {
-      const keys = ['ArrowLeft', 'ArrowRight', 'ArrowDown', 'ArrowUp', ' ', 'x', 'z', 'p', 'r'];
+      const keys = ['ArrowLeft', 'ArrowRight', 'ArrowDown', 'ArrowUp', ' ', 'x', 'z', 'c', 'p', 'r'];
       const blocked: string[] = [];
       for (const modifier of ['ctrlKey', 'altKey', 'metaKey']) {
         for (const key of [...keys, 'Escape', 'Enter']) {
@@ -180,7 +182,7 @@ test.describe('tecla mantida pressionada', () => {
   });
 
   // O segundo `down` sem soltar gera a repetição do sistema.
-  test('girar, derrubar, pausar, reiniciar e começar agem uma única vez', async ({ page }) => {
+  test('girar, derrubar, guardar, pausar, reiniciar e começar agem uma única vez', async ({ page }) => {
     await openGame(page, 'T');
     const hold = async (key: string) => {
       await page.keyboard.down(key);
@@ -204,7 +206,17 @@ test.describe('tecla mantida pressionada', () => {
 
     await hold('Space');
     await page.keyboard.up('Space');
-    expect(await blocks(page)).toHaveLength(4 + 3);
+    expect(await blocks(page)).toHaveLength(4 + 4);
+
+    // A troca volta a valer com a fixação, mas a tecla ainda presa não a aciona.
+    await hold('c');
+    const afterHold = await blocks(page);
+    expect(afterHold).toEqual([...spawned('O'), ...afterHold.slice(2)]);
+    await page.keyboard.press('Space');
+    await page.keyboard.down('c');
+    expect((await blocks(page)).slice(0, 2)).toEqual(spawned('S'));
+    await expect(page.locator('#held-state')).toHaveText('');
+    await page.keyboard.up('c');
 
     for (const key of ['p', 'Escape']) {
       await hold(key);
