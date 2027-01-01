@@ -1,9 +1,9 @@
 import { describe, expect, test } from 'vitest';
 import {
-  drawPieceType,
   PIECE_TYPES,
   pieceBlocks,
   rotationCandidates,
+  shuffledBag,
   spawnPiece,
   type Piece,
   type PieceType,
@@ -46,12 +46,30 @@ test('as rotações seguem o SRS', () => {
   expect(shape('I', 'L')).toEqual(['.#..', '.#..', '.#..', '.#..']);
 });
 
-test('o sorteio divide o intervalo em sete faixas iguais, uma por peça', () => {
+test('o sorteio divide o intervalo em faixas iguais, uma por peça restante', () => {
   PIECE_TYPES.forEach((type, index) => {
-    expect(drawPieceType(() => (index + 0.001) / 7)).toBe(type);
-    expect(drawPieceType(() => (index + 0.999) / 7)).toBe(type);
+    expect(shuffledBag(() => (index + 0.001) / 7)[0]).toBe(type);
+    expect(shuffledBag(() => (index + 0.999) / 7)[0]).toBe(type);
   });
   expect(new Set(PIECE_TYPES).size).toBe(7);
+});
+
+test('cada combinação de sorteios dá uma ordem diferente das sete peças', () => {
+  // Os índices de um sorteio entre 7, 6, 5... restantes: 7! = 5040 combinações igualmente prováveis.
+  let choices: number[][] = [[]];
+  for (let remaining = 7; remaining > 0; remaining--) {
+    choices = choices.flatMap((chosen) =>
+      Array.from({ length: remaining }, (_, index) => [...chosen, (index + 0.5) / remaining]),
+    );
+  }
+  const orders = choices.map((draws) => {
+    let next = 0;
+    const bag = shuffledBag(() => draws[next++]);
+    expect(next).toBe(7);
+    return bag;
+  });
+  expect(orders.every((bag) => new Set(bag).size === 7)).toBe(true);
+  expect(new Set(orders.map((bag) => bag.join(''))).size).toBe(5040);
 });
 
 // Posições finais da caixa no tabuleiro (linha crescendo para baixo), com a peça saindo de (4, 30).

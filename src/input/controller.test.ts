@@ -3,7 +3,7 @@ import { createGame, type GameState } from '../rules/game';
 import { GameController } from './controller';
 import type { KeyAction } from './keyboard';
 
-/** Sorteio que sempre devolve a peça T, que nasce com a caixa na coluna 3. */
+/** Sorteio que começa cada grupo pela peça T. Toda peça nasce com a caixa na coluna 3. */
 const randomT = () => 2.5 / 7;
 
 function started(): GameController {
@@ -88,7 +88,7 @@ describe('teclas presas', () => {
     expect(controller.game.status).toBe('ready');
     controller.press('start');
     const before = controller.game;
-    for (const action of ['left', 'softDrop', 'hardDrop', 'rotateRight', 'rotateLeft', 'togglePause'] as const) {
+    for (const action of ['left', 'softDrop', 'hardDrop', 'rotateRight', 'rotateLeft', 'hold', 'togglePause'] as const) {
       controller.press(action, true);
     }
     expect(controller.game).toEqual(before);
@@ -130,6 +130,21 @@ describe('teclas presas', () => {
     controller.press('start');
     controller.advance(500);
     expect(controller.game).toMatchObject({ status: 'playing', piece: { x: 3, y: 19 } });
+  });
+});
+
+describe('peça guardada', () => {
+  test('a tecla guarda a peça e só volta a agir depois da fixação', () => {
+    const controller = started();
+    const [next] = controller.game.queue;
+    controller.press('hold');
+    expect(controller.game).toMatchObject({ held: 'T', piece: { type: next } });
+    const before = controller.game;
+    controller.press('hold');
+    expect(controller.game).toBe(before);
+    controller.press('hardDrop');
+    controller.press('hold');
+    expect(controller.game).toMatchObject({ held: before.queue[0], piece: { type: 'T' } });
   });
 });
 

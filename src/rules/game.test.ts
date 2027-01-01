@@ -3,22 +3,26 @@ import { createBoard, type Board, type Cell } from './board';
 import {
   advance,
   createGame,
+  dropPosition,
   fallIntervalMs,
   hardDrop,
+  holdPiece,
   MAX_LOCK_RESETS,
   movePiece,
+  NEXT_COUNT,
   pauseGame,
   restartGame,
   resumeGame,
   rotatePiece,
   startGame,
+  visiblePlay,
   type GameState,
 } from './game';
 import { PIECE_TYPES, pieceBlocks, type Piece, type PieceType } from './pieces';
 
-/** Sorteio que sempre devolve a mesma peça. */
-const always = (type: PieceType) => () => (PIECE_TYPES.indexOf(type) + 0.5) / 7;
-const randomO = always('O');
+/** Sorteio que começa cada grupo pela peça dada. */
+const startingWith = (type: PieceType) => () => (PIECE_TYPES.indexOf(type) + 0.5) / 7;
+const randomO = startingWith('O');
 
 /** Linha cheia, menos nas colunas informadas. */
 function rowWithGaps(...gaps: number[]): Cell[] {
@@ -56,7 +60,7 @@ describe('estados', () => {
   });
 
   test('ao começar, a peça nasce e desce uma linha na hora, sem pontuar', () => {
-    const game = startGame(createGame(), always('T'));
+    const game = startGame(createGame(), startingWith('T'));
     expect(game).toMatchObject({ status: 'playing', piece: flatT(19), score: 0 });
   });
 
@@ -64,7 +68,7 @@ describe('estados', () => {
     const board = boardWith({ 20: rowWithGaps(0) });
     const game = hardDrop(
       playing({ type: 'O', rotation: '0', x: -1, y: 30 }, { board }),
-      always('T'),
+      startingWith('T'),
     );
     expect(game.piece).toEqual(flatT(18));
   });
@@ -83,6 +87,7 @@ describe('estados', () => {
       expect(movePiece(state, 'left')).toBe(state);
       expect(rotatePiece(state, 'right')).toBe(state);
       expect(hardDrop(state, randomO)).toBe(state);
+      expect(holdPiece(state, randomO)).toBe(state);
       expect(run(state, 5000)).toBe(state);
     }
   });
@@ -96,7 +101,20 @@ describe('estados', () => {
   });
 
   test('reiniciar na pausa e jogar de novo após o fim começam do zero', () => {
-    const used = { board: boardWith({ 39: rowWithGaps(0) }), score: 900, level: 3, lines: 25 };
+    const used: Partial<GameState> = {
+      board: boardWith({ 39: rowWithGaps(0) }),
+      score: 900,
+      level: 3,
+      lines: 25,
+      queue: ['I', 'I', 'I', 'I', 'I'],
+      held: 'S',
+      holdUsed: true,
+      rotationKick: 2,
+      clearStreak: 4,
+      difficultStreak: true,
+      lastPlay: { spin: 'none', lines: 4, difficultBonus: true, repeated: true },
+      playElapsed: 700,
+    };
     const fresh = startGame(createGame(), randomO);
     expect(restartGame(pauseGame(playing(flatT(25), used)), randomO)).toEqual(fresh);
     expect(startGame({ ...createGame(), ...used, status: 'gameOver' }, randomO)).toEqual(fresh);
@@ -331,5 +349,321 @@ describe('fim da partida', () => {
     const game = run(playing(flatT(19, 0), { board }), 500);
     expect(game.status).toBe('playing');
     expect(game.board[19][1]).toBe('T');
+  });
+});
+
+/** Sorteio repetível, para percorrer várias ordens. */
+function seeded(seed: number) {
+  let value = seed;
+  return () => (value = (value * 16807) % 2147483647) / 2147483647;
+}
+
+const LONG_QUEUE: PieceType[] = ['L', 'S', 'Z', 'J', 'I', 'O', 'T', 'L', 'S', 'Z'];
+
+describe('próximas peças', () => {
+  test('entram na ordem mostrada, em grupos completos desde a primeira', () => {
+    const random = seeded(742);
+    let game = startGame(createGame(), random);
+    const entered: PieceType[] = [];
+    for (let i = 0; i < 70; i++) {
+      expect(game.queue.length).toBeGreaterThanOrEqual(NEXT_COUNT);
+      entered.push(game.piece!.type);
+      const shown = game.queue.slice(0, NEXT_COUNT);
+      // O tabuleiro volta a ficar vazio para a partida não terminar.
+      game = { ...hardDrop(game, random), board: createBoard() };
+      expect([game.piece!.type, ...game.queue].slice(0, NEXT_COUNT)).toEqual(shown);
+    }
+    for (let i = 0; i < 70; i += 7) {
+      expect(new Set(entered.slice(i, i + 7)).size).toBe(7);
+    }
+  });
+
+  test('a peça que não coube continua no topo da fila', () => {
+    const board = boardWith({ 19: rowWithGaps(0) });
+    const game = hardDrop(playing(flatT(37), { board, queue: LONG_QUEUE }), randomO);
+    expect(game).toMatchObject({ status: 'gameOver', queue: LONG_QUEUE });
+  });
+});
+
+describe('posição de queda', () => {
+  const board = boardWith({ 39: rowWithGaps(0), 38: rowWithGaps(0, 1, 2, 3, 4, 5) });
+
+  test.each<[string, (state: GameState) => GameState]>([
+    ['sem mover', (state) => state],
+    ['depois de mover', (state) => movePiece(movePiece(state, 'right'), 'right')],
+    ['depois de girar', (state) => rotatePiece(state, 'right')],
+    ['depois de trocar', (state) => holdPiece(state, randomO)],
+    ['já apoiada', (state) => ({ ...state, piece: flatT(36) })],
+  ])('é onde a peça se fixa ao ser derrubada, %s', (_, prepare) => {
+    const game = prepare(playing(flatT(25), { board }));
+    const expected = board.map((row) => [...row]);
+    for (const [x, y] of pieceBlocks(dropPosition(board, game.piece!))) {
+      expected[y][x] = game.piece!.type;
+    }
+    expect(hardDrop(game, randomO).board).toEqual(expected);
+  });
+
+  test('fica logo acima do fundo ou de outras peças', () => {
+    expect(dropPosition(createBoard(), flatT(25))).toEqual(RESTING_T);
+    expect(dropPosition(board, flatT(25))).toEqual(flatT(37));
+    expect(dropPosition(board, flatT(25, 6))).toEqual(flatT(36, 6));
+  });
+});
+
+describe('peça guardada', () => {
+  test('na primeira vez, guarda a peça e entra a próxima da fila', () => {
+    const game = holdPiece(playing(flatT(25), { queue: LONG_QUEUE }), randomO);
+    expect(game).toMatchObject({
+      held: 'T',
+      holdUsed: true,
+      piece: { type: 'L', rotation: '0', x: 3, y: 19 },
+      queue: LONG_QUEUE.slice(1),
+    });
+  });
+
+  test('com uma guardada, troca as duas, e a fila não muda', () => {
+    const game = holdPiece(playing(flatT(25), { queue: LONG_QUEUE, held: 'I' }), randomO);
+    expect(game).toMatchObject({ held: 'T', piece: { type: 'I', rotation: '0', x: 3, y: 19 } });
+    expect(game.queue).toBe(LONG_QUEUE);
+  });
+
+  test('só vale uma vez até a peça em jogo se fixar', () => {
+    const game = holdPiece(playing(flatT(25), { queue: LONG_QUEUE }), randomO);
+    expect(holdPiece(game, randomO)).toBe(game);
+    const locked = hardDrop(game, randomO);
+    expect(locked.holdUsed).toBe(false);
+    expect(holdPiece(locked, randomO)).toMatchObject({ held: 'S', piece: { type: 'T' } });
+  });
+
+  test.each([null, 'J'] as const)('a peça que entra nasce do zero (guardada: %s)', (held) => {
+    const game = playing(
+      { type: 'T', rotation: 'R', x: 6, y: 30 },
+      { held, lockElapsed: 400, lockResets: 9, fallProgress: 0.7, rotationKick: 4 },
+    );
+    expect(holdPiece(game, startingWith('J'))).toMatchObject({
+      piece: { type: 'J', rotation: '0', x: 3, y: 19 },
+      lockElapsed: 0,
+      lockResets: 0,
+      fallProgress: 0,
+      lowestRow: 20,
+      rotationKick: null,
+    });
+  });
+
+  test.each([null, 'J'] as const)('se a peça não couber, a partida termina (guardada: %s)', (held) => {
+    const board = boardWith({ 19: rowWithGaps(0) });
+    const game = playing(flatT(25), { board, held, queue: LONG_QUEUE });
+    expect(holdPiece(game, randomO)).toMatchObject({
+      status: 'gameOver',
+      piece: null,
+      held: 'T',
+      queue: LONG_QUEUE,
+    });
+  });
+});
+
+describe('T-Spin na partida', () => {
+  // Vaga em T na base: a peça entra de pé e gira para baixo, sob o bloco da linha 37.
+  const slot = boardWith({
+    37: Array.from({ length: 10 }, (_, x) => (x === 3 ? 'J' : null)),
+    38: rowWithGaps(3, 4, 5),
+    39: rowWithGaps(4),
+  });
+  const standing: Piece = { type: 'T', rotation: 'R', x: 3, y: 37 };
+  const beforeSpin = playing(standing, { board: slot, lowestRow: 39 });
+  const spun = rotatePiece(beforeSpin, 'right');
+
+  test('o completo pontua pelas linhas removidas e pelo nível anterior', () => {
+    expect(spun.piece).toEqual({ type: 'T', rotation: '2', x: 3, y: 37 });
+    const game = hardDrop({ ...spun, level: 2, lines: 18 }, randomO);
+    expect(game).toMatchObject({
+      score: 2400,
+      lines: 20,
+      level: 3,
+      lastPlay: { spin: 'full', lines: 2, difficultBonus: false },
+    });
+  });
+
+  test('fixar pelo tempo também vale', () => {
+    expect(run(spun, 500)).toMatchObject({ score: 1200, lastPlay: { spin: 'full', lines: 2 } });
+  });
+
+  test.each([
+    [0, createBoard()[38], 100],
+    [1, rowWithGaps(3, 4, 5), 200],
+  ])('o mini, com um só canto da frente, pontua com %i linha(s)', (lines, row, points) => {
+    // De pé na vaga da coluna 4, a peça gira para cima e se apoia nos dois lados da vaga.
+    const board = slot.map((cells, y) => (y === 38 ? row : cells));
+    const game = rotatePiece(playing(standing, { board, lowestRow: 39 }), 'left');
+    expect(game.piece).toEqual(flatT(37));
+    expect(hardDrop(game, randomO)).toMatchObject({
+      score: points,
+      lastPlay: { spin: 'mini', lines },
+    });
+  });
+
+  test('a rotação guarda o ajuste usado, e o último torna o T-Spin completo', () => {
+    expect(spun.rotationKick).toBe(0);
+    // Só a quinta posição está livre.
+    const from = flatT(30, 4);
+    const target: Piece = { type: 'T', rotation: 'R', x: 3, y: 32 };
+    const free = new Set([...pieceBlocks(from), ...pieceBlocks(target)].map(String));
+    // O canto da frente aberto deixa a jogada como mini pelos cantos.
+    free.add('5,34');
+    const board = createBoard().map((row, y) =>
+      row.map((_, x) => (free.has(`${x},${y}`) || x === 9 || y < 25 ? null : 'O')),
+    );
+    const rotated = rotatePiece(playing(from, { board }), 'right');
+    expect(rotated).toMatchObject({ piece: target, rotationKick: 4 });
+    expect(hardDrop(rotated, randomO)).toMatchObject({ lastPlay: { spin: 'full', lines: 0 } });
+  });
+
+  test('mover, descer ou derrubar do ar apaga a rotação', () => {
+    const inAir = rotatePiece(playing(flatT(25)), 'right');
+    expect(inAir.rotationKick).toBe(0);
+    expect(movePiece(inAir, 'left').rotationKick).toBeNull();
+    expect(run(inAir, 999).rotationKick).toBe(0);
+    expect(run(inAir, 1000).rotationKick).toBeNull();
+    expect(run(inAir, 50, true).rotationKick).toBeNull();
+
+    // A mesma vaga, com a rotação feita uma linha acima do encaixe.
+    const open = boardWith({ 38: rowWithGaps(3, 4, 5), 39: rowWithGaps(4) });
+    const above = playing({ type: 'T', rotation: '2', x: 3, y: 36 }, {
+      board: open,
+      rotationKick: 0,
+      lowestRow: 38,
+    });
+    const dropped = hardDrop(above, randomO);
+    // 300 da dupla e 2 da linha derrubada.
+    expect(dropped).toMatchObject({ score: 302, lastPlay: { spin: 'none', lines: 2 } });
+  });
+
+  test('uma rotação ou um movimento que não coube mantém o T-Spin', () => {
+    expect(movePiece(spun, 'left')).toBe(spun);
+    const walls = createBoard().map((row, y) =>
+      row.map((_, x) =>
+        y < 25 || x === 9 || pieceBlocks(spun.piece!).some(([bx, by]) => bx === x && by === y)
+          ? null
+          : ('J' as const),
+      ),
+    );
+    const stuck = { ...spun, board: walls };
+    expect(rotatePiece(stuck, 'right')).toBe(stuck);
+    expect(hardDrop(stuck, randomO).lastPlay).toMatchObject({ spin: 'full' });
+  });
+});
+
+describe('combo e sequência na partida', () => {
+  const four = boardWith(
+    Object.fromEntries(Array.from({ length: 4 }, (_, i) => [36 + i, rowWithGaps(9)])),
+  );
+
+  test('duas jogadas de quatro linhas valem 800 e 1250, fora os pontos de queda', () => {
+    const first = hardDrop(playing(standingI(30), { board: four }), randomO);
+    expect(first).toMatchObject({ score: 800 + 12, clearStreak: 1 });
+    const second = hardDrop({ ...first, board: four, piece: standingI(30) }, randomO);
+    expect(second.score - first.score).toBe(1250 + 12);
+    expect(second).toMatchObject({ clearStreak: 2, lastPlay: { difficultBonus: true } });
+  });
+
+  test('fixar sem limpar zera o combo e mantém a sequência e a última jogada', () => {
+    const first = run(playing(standingI(36), { board: four }), 500);
+    const next = hardDrop(first, randomO);
+    expect(next).toMatchObject({ clearStreak: 0, difficultStreak: true });
+    expect(next.lastPlay).toBe(first.lastPlay);
+  });
+
+  test('a peça fixa inteira acima da área visível não muda combo, sequência nem jogada', () => {
+    const streaks: Partial<GameState> = {
+      clearStreak: 3,
+      difficultStreak: true,
+      lastPlay: { spin: 'none', lines: 4, difficultBonus: true, repeated: false },
+    };
+    const board = boardWith({ 20: rowWithGaps(9) });
+    const game = hardDrop(playing(flatT(18, 0), { board, ...streaks }), randomO);
+    expect(game).toMatchObject({ status: 'gameOver', ...streaks });
+  });
+});
+
+describe('tempo do nome da jogada', () => {
+  const one = boardWith({ 39: rowWithGaps(9) });
+  const clearOne = (state: GameState) =>
+    hardDrop({ ...state, board: one, piece: standingI(36) }, randomO);
+  const first = clearOne(playing(standingI(36)));
+
+  test('aparece na hora e some 2 s depois da jogada', () => {
+    expect(visiblePlay(createGame())).toBeNull();
+    expect(visiblePlay(first)).toMatchObject({ spin: 'none', lines: 1, repeated: false });
+    expect(visiblePlay(run(first, 1999))).not.toBeNull();
+    expect(visiblePlay(run(first, 2000))).toBeNull();
+  });
+
+  test('conta também com a peça apoiada', () => {
+    const resting = { ...first, piece: flatT(38, 0) };
+    expect(run(resting, 300).playElapsed).toBe(300);
+  });
+
+  test('o tempo conta do instante da fixação, mesmo no meio de um avanço', () => {
+    const before = playing(standingI(36), { board: one });
+    const once = run(before, 2499);
+    expect(once.playElapsed).toBeCloseTo(1999, 6);
+    expect(visiblePlay(once)).not.toBeNull();
+    expect(visiblePlay(run(before, 2500))).toBeNull();
+
+    let steps = before;
+    for (let i = 0; i < 150; i++) {
+      steps = run(steps, 1000 / 60);
+    }
+    expect(steps.playElapsed).toBeCloseTo(2000, 6);
+    expect(visiblePlay(steps)).toBeNull();
+  });
+
+  test('a mesma jogada ainda visível some por 100 ms e fica até completar 2 s', () => {
+    const second = clearOne(run(first, 1500));
+    expect(second.lastPlay).not.toBe(first.lastPlay);
+    expect(second.lastPlay?.repeated).toBe(true);
+    expect(visiblePlay(second)).toBeNull();
+    expect(visiblePlay(run(second, 99))).toBeNull();
+    expect(visiblePlay(run(second, 100))).not.toBeNull();
+    expect(visiblePlay(run(second, 1999))).not.toBeNull();
+    expect(visiblePlay(run(second, 2000))).toBeNull();
+  });
+
+  test('o bônus de sequência não torna o nome diferente', () => {
+    const previous: Partial<GameState> = {
+      difficultStreak: true,
+      lastPlay: { spin: 'none', lines: 4, difficultBonus: false, repeated: false },
+    };
+    const board = boardWith(
+      Object.fromEntries(Array.from({ length: 4 }, (_, i) => [36 + i, rowWithGaps(9)])),
+    );
+    const game = hardDrop(playing(standingI(36), { board, ...previous }), randomO);
+    expect(game.lastPlay).toEqual({ spin: 'none', lines: 4, difficultBonus: true, repeated: true });
+  });
+
+  test('outra jogada, ou a mesma já sumida, aparece na hora', () => {
+    expect(visiblePlay(clearOne(run(first, 2000)))).toMatchObject({ repeated: false });
+    const two = boardWith({ 38: rowWithGaps(9), 39: rowWithGaps(9) });
+    const second = hardDrop({ ...first, board: two, piece: standingI(36) }, randomO);
+    expect(visiblePlay(second)).toMatchObject({ lines: 2, repeated: false });
+  });
+
+  test('a pausa congela o tempo e mostra o nome mesmo no intervalo', () => {
+    const paused = pauseGame(run(first, 1500));
+    expect(visiblePlay(run(paused, 5000))).not.toBeNull();
+    expect(visiblePlay(run(resumeGame(paused), 499))).not.toBeNull();
+    expect(visiblePlay(run(resumeGame(paused), 500))).toBeNull();
+
+    const inGap = run(clearOne(first), 60);
+    expect(visiblePlay(inGap)).toBeNull();
+    expect(visiblePlay(pauseGame(inGap))).not.toBeNull();
+    const resumed = resumeGame(pauseGame(inGap));
+    expect(visiblePlay(run(resumed, 39))).toBeNull();
+    expect(visiblePlay(run(resumed, 40))).not.toBeNull();
+  });
+
+  test('no fim de jogo, o nome fica como estava', () => {
+    const over: GameState = { ...first, status: 'gameOver', piece: null };
+    expect(visiblePlay(run(over, 5000))).toBe(first.lastPlay);
   });
 });

@@ -77,8 +77,10 @@ const KICKS_I: KickTable = {
 
 const NO_KICKS: readonly Point[] = [[0, 0]];
 
-export function drawPieceType(random: Random): PieceType {
-  return PIECE_TYPES[Math.floor(random() * PIECE_TYPES.length)];
+/** Grupo com as sete peças em ordem aleatória, com a mesma chance para todas as ordens. */
+export function shuffledBag(random: Random): PieceType[] {
+  const remaining = [...PIECE_TYPES];
+  return PIECE_TYPES.map(() => remaining.splice(Math.floor(random() * remaining.length), 1)[0]);
 }
 
 export function spawnPiece(type: PieceType): Piece {

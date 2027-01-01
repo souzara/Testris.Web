@@ -5,6 +5,7 @@ export type KeyAction =
   | 'hardDrop'
   | 'rotateRight'
   | 'rotateLeft'
+  | 'hold'
   | 'togglePause'
   | 'restart'
   | 'start';
@@ -24,6 +25,7 @@ const ACTIONS = new Map<string, KeyAction>([
   ['arrowup', 'rotateRight'],
   ['x', 'rotateRight'],
   ['z', 'rotateLeft'],
+  ['c', 'hold'],
   ['p', 'togglePause'],
   ['escape', 'togglePause'],
   ['r', 'restart'],

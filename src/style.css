@@ -37,6 +37,42 @@ canvas {
   display: block;
 }
 
+/* Largura e linhas fixas: nada muda de lugar quando textos ou peças aparecem. */
+.side {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+  width: 200px;
+}
+
+.side-left {
+  justify-self: end;
+}
+
+.side-title {
+  margin-bottom: 8px;
+  font-size: 16px;
+  font-weight: normal;
+}
+
+.side-line {
+  min-height: 1.4em;
+  font-size: 16px;
+  white-space: nowrap;
+}
+
+.miniatures {
+  outline: 2px solid #64748b;
+}
+
+.miniatures + .side-line {
+  margin-top: 8px;
+}
+
+.play-name {
+  font-weight: bold;
+}
+
 .panel {
   position: absolute;
   inset: 0;

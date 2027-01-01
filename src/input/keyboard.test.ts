@@ -19,6 +19,8 @@ test.each([
   ['X', 'rotateRight'],
   ['z', 'rotateLeft'],
   ['Z', 'rotateLeft'],
+  ['c', 'hold'],
+  ['C', 'hold'],
   ['p', 'togglePause'],
   ['P', 'togglePause'],
   ['Escape', 'togglePause'],
@@ -38,4 +40,5 @@ test('outras teclas não executam nada', () => {
 test.each(['ctrlKey', 'altKey', 'metaKey'])('com %s, a tecla é do navegador', (modifier) => {
   expect(pressedAction(input('r', { [modifier]: true }))).toBeUndefined();
   expect(pressedAction(input('ArrowLeft', { [modifier]: true }))).toBeUndefined();
+  expect(pressedAction(input('c', { [modifier]: true }))).toBeUndefined();
 });
