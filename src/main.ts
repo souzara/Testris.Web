@@ -1,7 +1,9 @@
 import { GameController } from './input/controller';
 import { pressedAction, releasedAction } from './input/keyboard';
-import { render } from './render/renderer';
-import type { GameState, GameStatus } from './rules/game';
+import { playName } from './render/play-name';
+import { render, renderHeld, renderQueue } from './render/renderer';
+import { visiblePlay, type GameState, type GameStatus } from './rules/game';
+import { comboNumber } from './rules/scoring';
 
 function findElement<T extends Element = HTMLElement>(selector: string): T {
   const element = document.querySelector<T>(selector);
@@ -11,15 +13,22 @@ function findElement<T extends Element = HTMLElement>(selector: string): T {
   return element;
 }
 
-function createContext(): CanvasRenderingContext2D {
-  const context = findElement<HTMLCanvasElement>('#game').getContext('2d');
+function createContext(selector: string): CanvasRenderingContext2D {
+  const context = findElement<HTMLCanvasElement>(selector).getContext('2d');
   if (!context) {
     throw new Error('Não foi possível iniciar o Canvas do jogo.');
   }
   return context;
 }
 
-const context = createContext();
+const context = createContext('#game');
+const queueContext = createContext('#queue');
+const heldContext = createContext('#held');
+
+const heldState = findElement('#held-state');
+const playNameLine = findElement('#play-name');
+const playBonusLine = findElement('#play-bonus');
+const comboLine = findElement('#combo');
 
 const panels: Partial<Record<GameStatus, HTMLElement>> = {
   ready: findElement('#panel-ready'),
@@ -47,6 +56,35 @@ function catchUp(): void {
   lastTime = now;
 }
 
+function setText(element: HTMLElement, text: string): void {
+  if (element.textContent !== text) {
+    element.textContent = text;
+  }
+}
+
+function heldStateText({ held, holdUsed }: GameState): string {
+  if (!held) {
+    return 'Vazia';
+  }
+  return holdUsed ? 'Bloqueada' : '';
+}
+
+function refreshSidePanels(game: GameState): void {
+  if (game.queue !== shown?.queue) {
+    renderQueue(queueContext, game.queue);
+  }
+  if (game.held !== shown?.held || game.holdUsed !== shown.holdUsed) {
+    renderHeld(heldContext, game.held, game.holdUsed);
+  }
+  setText(heldState, heldStateText(game));
+
+  const play = visiblePlay(game);
+  const combo = comboNumber(game.clearStreak);
+  setText(playNameLine, play ? playName(play) : '');
+  setText(playBonusLine, play?.difficultBonus ? 'Sequência difícil' : '');
+  setText(comboLine, combo > 0 ? `Combo ${combo}` : '');
+}
+
 function refresh(): void {
   const { game } = controller;
   if (game === shown) {
@@ -62,6 +100,7 @@ function refresh(): void {
       elements.forEach((element) => (element.textContent = String(game[name])));
     }
   }
+  refreshSidePanels(game);
   render(context, game);
   shown = game;
 }

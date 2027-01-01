@@ -1,5 +1,22 @@
 import { expect, test, type Page } from '@playwright/test';
-import { blocks, gameOver, loseGame, openGame, paused, PIECES, ready, startGame } from './game-page';
+import {
+  blocks,
+  expectPlay,
+  FIRST_FOUR_LINES,
+  FOUR_LINES_BAGS,
+  FOUR_LINES_SETUP,
+  FRAME_MS,
+  gameOver,
+  ghost,
+  loseGame,
+  openGame,
+  paused,
+  PIECES,
+  play,
+  ready,
+  SECOND_FOUR_LINES,
+  startGame,
+} from './game-page';
 
 type Rgb = [number, number, number];
 
@@ -49,8 +66,10 @@ test('tudo cabe sem rolagem em 1280 × 600, com o tabuleiro no centro e o placar
         return box.left >= area.left && box.top >= area.top && box.right <= area.right && box.bottom <= area.bottom;
       };
       const screen = { left: 0, top: 0, right: innerWidth, bottom: innerHeight };
-      for (const element of document.querySelectorAll('#game, #scoreboard, #scoreboard dd')) {
-        if (!inside(element, screen)) found.push(`fora da tela: ${element.id || element.className}`);
+      for (const element of document.querySelectorAll('#game, #scoreboard dd, .side, .side *')) {
+        const name = element.id || element.className || element.tagName;
+        if (!inside(element, screen)) found.push(`fora da tela: ${name}`);
+        if (element.scrollWidth > element.clientWidth) found.push(`texto cortado: ${name}`);
       }
       const panel = document.querySelector('.panel:not([hidden])');
       for (const element of panel?.querySelectorAll('*') ?? []) {
@@ -76,6 +95,15 @@ test('tudo cabe sem rolagem em 1280 × 600, com o tabuleiro no centro e o placar
 
   await page.keyboard.press('Enter');
   await expectFits();
+  // Textos mais longos juntos, difíceis de obter jogando. Com o relógio parado, eles ficam.
+  await page.keyboard.press('c');
+  await page.evaluate(() => {
+    document.querySelector('#play-name')!.textContent = 'T-Spin mini simples';
+    document.querySelector('#play-bonus')!.textContent = 'Sequência difícil';
+    document.querySelector('#combo')!.textContent = 'Combo 12';
+  });
+  await expectFits();
+  await expectPlay(page, 'T-Spin mini simples', 'Sequência difícil', 'Combo 12');
   await page.keyboard.press('p');
   await expect(paused(page)).toBeVisible();
   await expectFits();
@@ -114,13 +142,27 @@ test('as peças têm as cores definidas, contraste de 3:1 e contorno entre os bl
       const edge = await pixel(page, x, 13);
       expect(contrast(color, edge), `contorno da ${piece}`).toBeGreaterThanOrEqual(3);
     }
+
+    // A fantasma tem o contorno na cor da peça e o centro na cor do fundo.
+    const shadow = await ghost(page);
+    expect(shadow, piece).toHaveLength(4);
+    for (const cell of shadow) {
+      const [left, top] = cell.split(',').map((value) => Number(value) * 27);
+      for (const [x, y] of [[3, 13], [23, 13], [13, 3], [13, 23]]) {
+        expect(await pixel(page, left + x, top + y), `fantasma da ${piece}`).toEqual(color);
+      }
+      expect(await pixel(page, left + 13, top + 13), `centro da ${piece}`).toEqual(background);
+    }
     await page.keyboard.press('Space');
   }
   test.info().annotations.push({ type: 'contraste das peças', description: measured.join(' | ') });
 });
 
 test('os textos têm contraste de 4,5:1, mesmo no painel sobre qualquer peça', async ({ page }) => {
-  /** Menor contraste de cada tela, com a cor calculada pelo navegador para cada texto visível. */
+  /**
+   * Menor contraste de cada tela, com a cor calculada pelo navegador para cada texto visível e a
+   * opacidade do elemento e dos que o contêm.
+   */
   const lowest = async (boardColors: Rgb[]) => {
     const texts = await page.evaluate(() => {
       const parse = (color: string) => {
@@ -133,64 +175,81 @@ test('os textos têm contraste de 4,5:1, mesmo no painel sobre qualquer peça', 
         const parent = walker.currentNode.parentElement!;
         const text = walker.currentNode.textContent!.trim();
         if (!text || !parent.checkVisibility()) continue;
-        const layers = [];
-        for (let node: Element | null = parent; node; node = node.parentElement) {
-          layers.unshift(parse(getComputedStyle(node).backgroundColor));
-          if (node.matches('.panel')) break;
-        }
         const overBoard = parent.closest('.panel') !== null;
-        found.push({ text, color: parse(getComputedStyle(parent).color), layers, overBoard });
+        const ancestors: Element[] = [];
+        for (let node: Element | null = parent; node; node = node.parentElement) {
+          ancestors.unshift(node);
+        }
+        let opacity = 1;
+        const layers = [];
+        for (const node of ancestors) {
+          const style = getComputedStyle(node);
+          opacity *= Number(style.opacity);
+          if (overBoard && !node.closest('.panel')) continue;
+          const [r, g, b, a] = parse(style.backgroundColor);
+          layers.push([r, g, b, a * opacity]);
+        }
+        const [r, g, b, a] = parse(getComputedStyle(parent).color);
+        layers.push([r, g, b, a * opacity]);
+        found.push({ text, layers, overBoard });
       }
       return found;
     });
     expect(texts.length).toBeGreaterThan(0);
-    const ratios = texts.flatMap(({ text, color, layers, overBoard }) =>
+    const ratios = texts.flatMap(({ text, layers, overBoard }) =>
       (overBoard ? boardColors : [[255, 255, 255] as Rgb]).map((base) => {
-        const background = layers.reduce<Rgb>(
-          (below, [r, g, b, a]) =>
-            [r, g, b].map((value, i) => value * a + below[i] * (1 - a)) as Rgb,
-          base,
-        );
-        return { text, ratio: contrast(color.slice(0, 3) as Rgb, background) };
+        const paint = (below: Rgb, [r, g, b, a]: number[]) =>
+          [r, g, b].map((value, i) => value * a + below[i] * (1 - a)) as Rgb;
+        const background = layers.slice(0, -1).reduce(paint, base);
+        return { text, ratio: contrast(paint(background, layers.at(-1)!), background) };
       }),
     );
-    return ratios.reduce((min, item) => (item.ratio < min.ratio ? item : min));
+    const worst = ratios.reduce((min, item) => (item.ratio < min.ratio ? item : min));
+    return { ...worst, texts: texts.map(({ text }) => text) };
   };
 
   // O pior fundo possível de um painel é uma peça clara: usa as cores lidas do Canvas.
-  await startGame(page, PIECES);
+  await startGame(page, ...FOUR_LINES_BAGS);
   const colors: Rgb[] = [await pixel(page, 0, 0)];
-  for (let i = 0; i < PIECES.length; i++) {
+  for (const moves of FOUR_LINES_SETUP) {
     const [column] = (await blocks(page))[0].split(',').map(Number);
     colors.push(await pixel(page, column * 27 + 13, 13));
-    await page.keyboard.press('Space');
+    await play(page, moves);
   }
+  expect(new Set(colors.map(String)).size).toBe(1 + PIECES.length);
+  // Deixa na tela todos os textos dos painéis novos.
+  await play(page, FIRST_FOUR_LINES + SECOND_FOUR_LINES);
+  await page.clock.runFor(100 + FRAME_MS);
+  await page.keyboard.press('c');
 
   const measured: string[] = [];
   const check = async (name: string) => {
-    const { text, ratio } = await lowest(colors);
+    const { text, ratio, texts } = await lowest(colors);
     measured.push(`${name}: ${ratio.toFixed(2)}:1 em "${text}"`);
     expect(ratio, `${name}: ${text}`).toBeGreaterThanOrEqual(4.5);
+    return texts;
   };
-  await check('partida');
+  expect(await check('partida')).toEqual(
+    expect.arrayContaining([
+      'Peça guardada',
+      'Bloqueada',
+      'Quatro linhas',
+      'Sequência difícil',
+      'Combo 1',
+      'Próximas peças',
+    ]),
+  );
   await page.keyboard.press('p');
   await expect(paused(page)).toBeVisible();
   await check('pausa');
   await page.keyboard.press('p');
-  await dropUntilOver(page);
+  await loseGame(page);
   await check('fim de jogo');
   await page.reload();
   await expect(ready(page)).toBeVisible();
-  await check('início');
+  expect(await check('início')).toContain('Vazia');
   test.info().annotations.push({ type: 'contraste dos textos', description: measured.join(' | ') });
 });
-
-async function dropUntilOver(page: Page): Promise<void> {
-  for (let i = 0; i < 20 && !(await gameOver(page).isVisible()); i++) {
-    await page.keyboard.press('Space');
-  }
-  await expect(gameOver(page)).toBeVisible();
-}
 
 test('os textos são da página, em português, e o tabuleiro aparece atrás dos painéis', async ({
   page,
@@ -211,12 +270,19 @@ test('os textos são da página, em português, e o tabuleiro aparece atrás dos
     /^Derrubar de uma vez\s*Espaço$/,
     /^Girar à direita\s*↑ ou X$/,
     /^Girar à esquerda\s*Z$/,
+    /^Guardar ou trocar a peça\s*C$/,
     /^Pausar e continuar\s*P ou Esc$/,
     /^Reiniciar \(na pausa\)\s*R$/,
     /^Começar e jogar de novo\s*Enter$/,
   ]);
 
   await page.keyboard.press('Enter');
+  await page.keyboard.press('c');
+  await page.keyboard.press('p');
+  await expect(
+    paused(page).getByRole('row', { name: /^Guardar ou trocar a peça\s*C$/ }),
+  ).toBeVisible();
+  await page.keyboard.press('p');
   await loseGame(page);
   const over = gameOver(page);
   await expect(over).toHaveCSS('background-color', /rgba\(.+, 0\.\d+\)/);

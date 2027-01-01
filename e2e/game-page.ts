@@ -10,8 +10,39 @@ export const ready = (page: Page) => page.locator('#panel-ready');
 export const paused = (page: Page) => page.locator('#panel-paused');
 export const gameOver = (page: Page) => page.locator('#panel-game-over');
 
-/** Abre a página com o relógio parado e as peças sorteadas na ordem dada, em ciclo. */
-export async function openGame(page: Page, pieces = 'O'): Promise<void> {
+/** Colunas ocupadas na primeira linha visível por uma peça que acabou de nascer. */
+const SPAWN_COLUMNS: Record<string, number[]> = {
+  I: [3, 4, 5, 6],
+  O: [4, 5],
+  T: [3, 4, 5],
+  S: [3, 4],
+  Z: [4, 5],
+  J: [3, 4, 5],
+  L: [3, 4, 5],
+};
+
+/** Um grupo do sorteio por texto. As peças que faltam entram no fim, na ordem de `PIECES`. */
+function completeBag(pieces: string): string[] {
+  const bag = [...new Set([...pieces, ...PIECES])];
+  if (new Set(pieces).size !== pieces.length || bag.length !== PIECES.length) {
+    throw new Error(`Grupo inválido: ${pieces}`);
+  }
+  return bag;
+}
+
+/** Valores de `Math.random` que fazem o sorteio entregar o grupo na ordem dada. */
+function drawsFor(bag: string[]): number[] {
+  const remaining = [...PIECES];
+  return bag.map((piece) => {
+    const index = remaining.indexOf(piece);
+    const draw = (index + 0.5) / remaining.length;
+    remaining.splice(index, 1);
+    return draw;
+  });
+}
+
+/** Abre a página com o relógio parado e os grupos de sete peças na ordem dada, em ciclo. */
+export async function openGame(page: Page, ...bags: string[]): Promise<void> {
   const start = new Date('2026-01-01T12:00:00Z').getTime();
   await page.clock.install({ time: start });
   await page.addInitScript(
@@ -19,15 +50,15 @@ export async function openGame(page: Page, pieces = 'O'): Promise<void> {
       let next = 0;
       Math.random = () => draws[next++ % draws.length];
     },
-    [...pieces].map((piece) => (PIECES.indexOf(piece) + 0.5) / PIECES.length),
+    (bags.length ? bags : ['O']).flatMap((bag) => drawsFor(completeBag(bag))),
   );
   await page.goto('/');
   await expect(ready(page)).toBeVisible();
   await page.clock.pauseAt(start + 60_000);
 }
 
-export async function startGame(page: Page, pieces?: string): Promise<void> {
-  await openGame(page, pieces);
+export async function startGame(page: Page, ...bags: string[]): Promise<void> {
+  await openGame(page, ...bags);
   await page.keyboard.press('Enter');
   await expectPlaying(page);
 }
@@ -44,18 +75,83 @@ export async function pressTimes(page: Page, key: string, times: number): Promis
   }
 }
 
-/** Empilha peças O no centro até a última se fixar inteira acima da área visível. */
+const KEYS: Record<string, string> = {
+  '<': 'ArrowLeft',
+  '>': 'ArrowRight',
+  '^': 'ArrowUp',
+  z: 'z',
+  c: 'c',
+  _: 'Space',
+};
+
+/**
+ * Executa jogadas escritas de forma curta: `<` e `>` movem, `^` e `z` giram, `c` guarda, `v`
+ * desce uma linha com ↓ (50 ms no nível 1) e `_` derruba. Um número depois repete a ação.
+ */
+export async function play(page: Page, moves: string): Promise<void> {
+  for (const [, move, count] of moves.matchAll(/([<>^zcv_])(\d*)/g)) {
+    const times = Number(count || 1);
+    if (move === 'v') {
+      await page.keyboard.down('ArrowDown');
+      await page.clock.runFor(50 * times);
+      await page.keyboard.up('ArrowDown');
+    } else {
+      await pressTimes(page, KEYS[move], times);
+    }
+  }
+}
+
+/** Peças derrubadas no centro, sem mover, até perder uma partida com os grupos padrão. */
+export const DROPS_TO_LOSE = 12;
+
+/** Derruba peças no centro, quaisquer que sejam, até a partida terminar. */
 export async function loseGame(page: Page): Promise<void> {
-  await pressTimes(page, 'Space', 11);
+  for (let i = 0; i < 20 && !(await gameOver(page).isVisible()); i++) {
+    await page.keyboard.press('Space');
+  }
   await expect(gameOver(page)).toBeVisible();
 }
 
 /**
- * Blocos vistos no Canvas, como "coluna,linha" a partir de 0, de cima para baixo. O canto do
- * Canvas tem sempre a cor do fundo, porque o contorno dos blocos também a usa.
+ * Oito linhas completas, menos a última coluna, com uma I em jogo e outra guardada: bastam
+ * `FIRST_FOUR_LINES` e `SECOND_FOUR_LINES` para duas peças seguidas limparem quatro linhas.
+ */
+export const FOUR_LINES_BAGS = ['IOLTZSJ', 'OTIJZSL', 'SLZJOIT'];
+export const FOUR_LINES_SETUP =
+  'c <4_ ^<2_ >1_ >3_ ^2_ ^2>3_ <4_ ^2<1_ >2_ <3_ ^2<1_ ^_ >3_ ^<4_ ^>2_ ^2<2_ ^2_ >3_'.split(' ');
+export const FIRST_FOUR_LINES = '^>5_';
+export const SECOND_FOUR_LINES = 'c^>5_';
+
+/**
+ * Três rodadas de dez peças que se encaixam e esvaziam o tabuleiro, com os pontos, o nível e as
+ * linhas esperados no fim de cada uma.
+ */
+export const MATCH_BAGS = ['OLIZTSJ', 'OTIJSLZ', 'OSLJZIT', 'LIJTOZS', 'LI'];
+export const MATCH_ROUNDS = [
+  { moves: '<4_ ^<2_ >1_ ^2>4_ _ z>2_ ^2>4_ <4_ ^2<1_ >3_', score: 820, level: 1, next: 'J' },
+  { moves: '<3_ ^<2_ ^_ ^2>2_ >4_ ^<4_ ^2>4_ ^2<2_ ^2>1_ ^2>3_', score: 1634, level: 1, next: 'T' },
+  { moves: '<3_ _ z>2_ >4_ ^<4_ <2_ z>1_ ^>3_ z>5_ <2_', score: 2702, level: 2, next: 'O' },
+];
+
+/**
+ * Blocos vistos no Canvas, como "coluna,linha" a partir de 0, de cima para baixo. A peça
+ * fantasma não entra, porque o centro dela é vazio.
  */
 export function blocks(page: Page): Promise<string[]> {
-  return page.locator('#game').evaluate((element) => {
+  return readCells(page, 'block');
+}
+
+/** Blocos da peça fantasma: só o contorno, sem a parte coberta pela peça ativa. */
+export function ghost(page: Page): Promise<string[]> {
+  return readCells(page, 'ghost');
+}
+
+/**
+ * O canto do Canvas tem sempre a cor do fundo, porque o contorno dos blocos também a usa e o da
+ * peça fantasma é recuado.
+ */
+function readCells(page: Page, wanted: 'block' | 'ghost'): Promise<string[]> {
+  return page.locator('#game').evaluate((element, kind) => {
     const canvas = element as HTMLCanvasElement;
     const context = canvas.getContext('2d')!;
     const colorAt = (x: number, y: number) => context.getImageData(x, y, 1, 1).data.join();
@@ -64,13 +160,91 @@ export function blocks(page: Page): Promise<string[]> {
     const found: string[] = [];
     for (let row = 0; row < canvas.height / size; row++) {
       for (let column = 0; column < 10; column++) {
-        if (colorAt((column + 0.5) * size, (row + 0.5) * size) !== background) {
+        const filled = colorAt((column + 0.5) * size, (row + 0.5) * size) !== background;
+        const outlined = colorAt(column * size + 3, row * size + 3) !== background;
+        if (kind === 'block' ? filled : outlined && !filled) {
           found.push(`${column},${row}`);
         }
       }
     }
     return found;
+  }, wanted);
+}
+
+/** Blocos visíveis de uma peça que acabou de nascer. */
+export function spawned(piece: string): string[] {
+  return SPAWN_COLUMNS[piece].map((column) => `${column},0`);
+}
+
+const MINIATURES: Record<string, string> = {
+  'XXXX': 'I',
+  'XX/XX': 'O',
+  '.X./XXX': 'T',
+  '.XX/XX.': 'S',
+  'XX./.XX': 'Z',
+  'X../XXX': 'J',
+  '..X/XXX': 'L',
+};
+
+/** Peças mostradas em um painel, de cima para baixo, reconhecidas pela forma, e suas cores. */
+export async function miniatures(
+  page: Page,
+  panel: '#queue' | '#held',
+): Promise<{ piece: string; color: string }[]> {
+  const found = await page.locator(panel).evaluate((element) => {
+    const canvas = element as HTMLCanvasElement;
+    const context = canvas.getContext('2d')!;
+    const colorAt = (x: number, y: number) => context.getImageData(x, y, 1, 1).data.join();
+    const background = colorAt(0, 0);
+    const slotHeight = 52;
+    const size = 18;
+    const slots: { shape: string; color: string }[] = [];
+    for (let top = 0; top < canvas.height; top += slotHeight) {
+      const xs: number[] = [];
+      const ys: number[] = [];
+      for (let y = top; y < top + slotHeight; y++) {
+        for (let x = 0; x < canvas.width; x++) {
+          if (colorAt(x, y) !== background) {
+            xs.push(x);
+            ys.push(y);
+          }
+        }
+      }
+      if (!xs.length) continue;
+      // Cada bloco tem 2 px de contorno na cor do fundo.
+      const [left, upper] = [Math.min(...xs) - 2, Math.min(...ys) - 2];
+      const columns = Math.round((Math.max(...xs) + 3 - left) / size);
+      const rows = Math.round((Math.max(...ys) + 3 - upper) / size);
+      let color = '';
+      const shape = Array.from({ length: rows }, (_, row) =>
+        Array.from({ length: columns }, (_, column) => {
+          const center = colorAt(left + (column + 0.5) * size, upper + (row + 0.5) * size);
+          if (center === background) return '.';
+          color = center;
+          return 'X';
+        }).join(''),
+      ).join('/');
+      slots.push({ shape, color });
+    }
+    return slots;
   });
+  return found.map(({ shape, color }) => ({ piece: MINIATURES[shape] ?? shape, color }));
+}
+
+/** Letras das peças mostradas em um painel, de cima para baixo. */
+export async function shownPieces(page: Page, panel: '#queue' | '#held'): Promise<string> {
+  return (await miniatures(page, panel)).map(({ piece }) => piece).join('');
+}
+
+/** Confere o nome da jogada, o bônus de sequência e o combo mostrados. */
+export async function expectPlay(page: Page, name: string, bonus = '', combo = ''): Promise<void> {
+  await expect(page.locator('#play-name')).toHaveText(name);
+  await expect(page.locator('#play-bonus')).toHaveText(bonus);
+  await expect(page.locator('#combo')).toHaveText(combo);
+}
+
+export async function readScore(page: Page): Promise<number> {
+  return Number(await page.locator('#scoreboard [data-stat="score"]').textContent());
 }
 
 /** Blocos de uma peça O pela coluna e pela linha do canto superior esquerdo. */

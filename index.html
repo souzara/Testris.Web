@@ -9,6 +9,19 @@
   </head>
   <body>
     <main class="layout">
+      <aside class="side side-left" aria-label="Peça guardada e última jogada">
+        <div>
+          <h2 class="side-title">Peça guardada</h2>
+          <canvas id="held" class="miniatures" width="100" height="52" role="img" aria-label="Miniatura da peça guardada"></canvas>
+          <p id="held-state" class="side-line"></p>
+        </div>
+        <div>
+          <p id="play-name" class="side-line play-name"></p>
+          <p id="play-bonus" class="side-line"></p>
+          <p id="combo" class="side-line"></p>
+        </div>
+      </aside>
+
       <div class="playfield">
         <canvas id="game" width="270" height="540" role="img" aria-label="Tabuleiro do jogo"></canvas>
 
@@ -36,7 +49,11 @@
         </section>
       </div>
 
-      <aside aria-label="Placar">
+      <aside class="side" aria-label="Próximas peças e placar">
+        <div>
+          <h2 class="side-title">Próximas peças</h2>
+          <canvas id="queue" class="miniatures" width="100" height="260" role="img" aria-label="Miniaturas das próximas peças"></canvas>
+        </div>
         <dl id="scoreboard" class="stats">
           <div><dt>Pontos</dt><dd data-stat="score">0</dd></div>
           <div><dt>Nível</dt><dd data-stat="level">1</dd></div>
@@ -55,6 +72,7 @@
           <tr><th scope="row">Derrubar de uma vez</th><td><kbd>Espaço</kbd></td></tr>
           <tr><th scope="row">Girar à direita</th><td><kbd>↑</kbd> ou <kbd>X</kbd></td></tr>
           <tr><th scope="row">Girar à esquerda</th><td><kbd>Z</kbd></td></tr>
+          <tr><th scope="row">Guardar ou trocar a peça</th><td><kbd>C</kbd></td></tr>
           <tr><th scope="row">Pausar e continuar</th><td><kbd>P</kbd> ou <kbd>Esc</kbd></td></tr>
           <tr><th scope="row">Reiniciar (na pausa)</th><td><kbd>R</kbd></td></tr>
           <tr><th scope="row">Começar e jogar de novo</th><td><kbd>Enter</kbd></td></tr>

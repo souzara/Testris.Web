@@ -2,6 +2,7 @@ import {
   advance,
   createGame,
   hardDrop,
+  holdPiece,
   movePiece,
   pauseGame,
   restartGame,
@@ -55,6 +56,9 @@ export class GameController {
         break;
       case 'rotateLeft':
         this.adjust(rotatePiece(this.state, 'left'));
+        break;
+      case 'hold':
+        this.update(holdPiece(this.state, this.random));
         break;
       case 'togglePause':
         this.update(
