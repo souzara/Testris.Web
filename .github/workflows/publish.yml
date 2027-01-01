@@ -1,0 +1,72 @@
+name: Publicação
+
+# Só branches: com este filtro, tags não disparam o workflow.
+on:
+  push:
+    branches: ['**']
+
+permissions:
+  contents: read
+
+# Um novo envio cancela a execução anterior da mesma branch e espera ela terminar.
+concurrency:
+  group: publish-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  publish:
+    name: Testar, compilar e publicar
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - name: Instalar dependências
+        run: npm ci
+
+      - name: Testar
+        run: npm test
+
+      - name: Compilar
+        run: npm run build
+
+      - name: Conferir credenciais e nome do projeto
+        run: node scripts/check-deploy-config.ts
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_PROJECT_NAME: ${{ vars.CLOUDFLARE_PROJECT_NAME }}
+
+      - name: Publicar no Cloudflare Pages
+        shell: bash
+        env:
+          BRANCH: ${{ github.ref_name }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_PROJECT_NAME: ${{ vars.CLOUDFLARE_PROJECT_NAME }}
+          WRANGLER_OUTPUT_FILE_PATH: ${{ runner.temp }}/wrangler-output.ndjson
+        run: |
+          name=$(node scripts/preview-name.ts "$BRANCH")
+          # Mensagem de commit fixa: a original pode ter caracteres que o Cloudflare recusa.
+          npx --yes wrangler@4.177.0 pages deploy dist \
+            --project-name="$CLOUDFLARE_PROJECT_NAME" \
+            --branch="$name" \
+            --commit-hash="$GITHUB_SHA" \
+            --commit-message="$GITHUB_SHA"
+
+          # O wrangler devolve https://<id>.<projeto>.pages.dev; o link fixo troca o <id>
+          # pelo nome da prévia e, no site principal, fica sem ele.
+          url=$(jq -er 'select(.type == "pages-deploy-detailed") | .url' "$WRANGLER_OUTPUT_FILE_PATH")
+          site=${url#https://*.}
+          if [ "$name" = main ]; then
+            echo "Site principal: https://$site" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "Prévia da branch: https://$name.$site" >> "$GITHUB_STEP_SUMMARY"
+          fi
