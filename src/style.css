@@ -1,0 +1,14 @@
+/* Cores e layout provisórios, até a definição da identidade visual. */
+body {
+  margin: 0;
+  min-height: 100vh;
+  display: grid;
+  place-items: center;
+  background: #111827;
+}
+
+canvas {
+  display: block;
+  max-width: 100%;
+  height: auto;
+}
