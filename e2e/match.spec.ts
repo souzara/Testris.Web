@@ -62,7 +62,7 @@ test('a partida continua com uma peça parcialmente visível e termina quando a 
 
 test('depois de clicar em "Jogar", Espaço e Enter executam uma única ação', async ({ page }) => {
   await openGame(page);
-  await ready(page).getByRole('button').click();
+  await ready(page).getByRole('button', { name: 'Jogar' }).click();
   await page.keyboard.press('Space');
   const once = [...spawned('I'), ...squareAt(4, 18)];
   expect(await blocks(page)).toEqual(once);

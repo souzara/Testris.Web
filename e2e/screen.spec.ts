@@ -19,6 +19,8 @@ import {
   SECOND_FOUR_LINES,
   startGame,
 } from './game-page';
+import { lowest, textContrasts } from './contrast';
+import { recordRows, saveRecords, TEN_RECORDS } from './saved-records';
 
 type Rgb = [number, number, number];
 
@@ -43,8 +45,8 @@ function hue([r, g, b]: Rgb): number {
   return (sector * 60 + 360) % 360;
 }
 
-function pixel(page: Page, x: number, y: number): Promise<Rgb> {
-  return page.locator('#game').evaluate(
+function pixel(page: Page, x: number, y: number, canvas = '#game'): Promise<Rgb> {
+  return page.locator(canvas).evaluate(
     (canvas, [left, top]) => {
       const context = (canvas as HTMLCanvasElement).getContext('2d')!;
       return [...context.getImageData(left, top, 1, 1).data].slice(0, 3) as [number, number, number];
@@ -103,6 +105,8 @@ test('as peças têm as cores definidas, contraste de 3:1 e contorno entre os bl
   const background = await pixel(page, 0, 0);
   const size = await blockSize(page);
   const middle = Math.floor(size / 2);
+  // O fundo do tabuleiro fica em outro Canvas, atrás do que tem os blocos.
+  const board = await pixel(page, middle, middle, '#effects');
   // Dentro do contorno da peça fantasma, a partir de cada lado do bloco.
   const near = Math.floor(size / 9);
   const far = size - 1 - near;
@@ -111,7 +115,7 @@ test('as peças têm as cores definidas, contraste de 3:1 e contorno entre os bl
     // A linha 0 tem a base da peça que acabou de nascer.
     const [column] = (await blocks(page))[0].split(',').map(Number);
     const color = await pixel(page, column * size + middle, middle);
-    const ratio = contrast(color, background);
+    const ratio = contrast(color, board);
     measured.push(`${piece}: rgb(${color.join(', ')}) ${ratio.toFixed(2)}:1`);
 
     expect(ratio, piece).toBeGreaterThanOrEqual(3);
@@ -137,78 +141,29 @@ test('as peças têm as cores definidas, contraste de 3:1 e contorno entre os bl
   test.info().annotations.push({ type: 'contraste das peças', description: measured.join(' | ') });
 });
 
-test('os textos têm contraste de 4,5:1, mesmo no painel sobre qualquer peça', async ({ page }) => {
-  /**
-   * Menor contraste de cada tela, com a cor calculada pelo navegador para cada texto visível e a
-   * opacidade do elemento e dos que o contêm.
-   */
-  const lowest = async (boardColors: Rgb[]) => {
-    const texts = await page.evaluate(() => {
-      const parse = (color: string) => {
-        const [r, g, b, a = 1] = color.match(/[\d.]+/g)!.map(Number);
-        return [r, g, b, a];
-      };
-      const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
-      const found = [];
-      while (walker.nextNode()) {
-        const parent = walker.currentNode.parentElement!;
-        const text = walker.currentNode.textContent!.trim();
-        if (!text || !parent.checkVisibility()) continue;
-        const overBoard = parent.closest('.panel') !== null;
-        const ancestors: Element[] = [];
-        for (let node: Element | null = parent; node; node = node.parentElement) {
-          ancestors.unshift(node);
-        }
-        let opacity = 1;
-        const layers = [];
-        for (const node of ancestors) {
-          const style = getComputedStyle(node);
-          opacity *= Number(style.opacity);
-          if (overBoard && !node.closest('.panel')) continue;
-          const [r, g, b, a] = parse(style.backgroundColor);
-          layers.push([r, g, b, a * opacity]);
-        }
-        const [r, g, b, a] = parse(getComputedStyle(parent).color);
-        layers.push([r, g, b, a * opacity]);
-        found.push({ text, layers, overBoard });
-      }
-      return found;
-    });
-    expect(texts.length).toBeGreaterThan(0);
-    const ratios = texts.flatMap(({ text, layers, overBoard }) =>
-      (overBoard ? boardColors : [[255, 255, 255] as Rgb]).map((base) => {
-        const paint = (below: Rgb, [r, g, b, a]: number[]) =>
-          [r, g, b].map((value, i) => value * a + below[i] * (1 - a)) as Rgb;
-        const background = layers.slice(0, -1).reduce(paint, base);
-        return { text, ratio: contrast(paint(background, layers.at(-1)!), background) };
-      }),
-    );
-    const worst = ratios.reduce((min, item) => (item.ratio < min.ratio ? item : min));
-    return { ...worst, texts: texts.map(({ text }) => text) };
-  };
-
-  // O pior fundo possível de um painel é uma peça clara: usa as cores lidas do Canvas.
-  await startGame(page, ...FOUR_LINES_BAGS);
-  const colors: Rgb[] = [await pixel(page, 0, 0)];
-  const size = await blockSize(page);
-  for (const moves of FOUR_LINES_SETUP) {
-    const [column] = (await blocks(page))[0].split(',').map(Number);
-    colors.push(await pixel(page, Math.floor((column + 0.5) * size), Math.floor(size / 2)));
-    await play(page, moves);
-  }
-  expect(new Set(colors.map(String)).size).toBe(1 + PIECES.length);
-  // Deixa na tela todos os textos dos painéis novos.
-  await play(page, FIRST_FOUR_LINES + SECOND_FOUR_LINES);
-  await page.clock.runFor(100 + FRAME_MS);
-  await page.keyboard.press('c');
-
+test('os textos têm contraste de 4,5:1 em todas as telas, na imagem final', async ({ page }) => {
   const measured: string[] = [];
   const check = async (name: string) => {
-    const { text, ratio, texts } = await lowest(colors);
-    measured.push(`${name}: ${ratio.toFixed(2)}:1 em "${text}"`);
-    expect(ratio, `${name}: ${text}`).toBeGreaterThanOrEqual(4.5);
-    return texts;
+    const texts = await textContrasts(page);
+    const worst = lowest(texts);
+    measured.push(`${name}: ${worst.ratio.toFixed(2)}:1 em "${worst.name}"`);
+    expect(worst.ratio, `${name}: ${worst.name}`).toBeGreaterThanOrEqual(4.5);
+    return texts.map((text) => text.name);
   };
+  await openGame(page, ...FOUR_LINES_BAGS);
+  expect(await check('início sem recordes')).toContain('Nenhum recorde ainda.');
+  await saveRecords(page, TEN_RECORDS);
+  await expect(recordRows(page)).toHaveCount(10);
+  expect(await check('início com recordes')).toEqual(expect.arrayContaining(['1º ★', '80%', 'ligado']));
+  await ready(page).getByRole('button', { name: /Som/ }).click();
+  expect(await check('início silenciado')).toContain('silenciado');
+
+  // Deixa na tela todos os textos da partida.
+  await page.keyboard.press('Escape');
+  await ready(page).getByRole('button', { name: 'Jogar' }).click();
+  await play(page, FOUR_LINES_SETUP.join('') + FIRST_FOUR_LINES + SECOND_FOUR_LINES);
+  await page.clock.runFor(100 + FRAME_MS);
+  await page.keyboard.press('c');
   expect(await check('partida')).toEqual(
     expect.arrayContaining([
       'Peça guardada',
@@ -217,6 +172,7 @@ test('os textos têm contraste de 4,5:1, mesmo no painel sobre qualquer peça', 
       'Sequência difícil',
       'Combo 1',
       'Próximas peças',
+      'Mudo',
     ]),
   );
   await page.keyboard.press('p');
@@ -224,10 +180,11 @@ test('os textos têm contraste de 4,5:1, mesmo no painel sobre qualquer peça', 
   await check('pausa');
   await page.keyboard.press('p');
   await loseGame(page);
-  await check('fim de jogo');
-  await page.reload();
-  await expect(ready(page)).toBeVisible();
-  expect(await check('início')).toContain('Vazia');
+  expect(await check('fim de jogo')).toContain('Fim de jogo');
+  await saveRecords(page, []);
+  await page.keyboard.press('Enter');
+  await loseGame(page);
+  expect(await check('fim com primeiro lugar')).toContain('Primeiro lugar!');
   test.info().annotations.push({ type: 'contraste dos textos', description: measured.join(' | ') });
 });
 

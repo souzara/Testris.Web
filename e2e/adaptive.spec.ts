@@ -8,6 +8,7 @@ import {
   loseGame,
   openGame,
   paused,
+  pressTimes,
   readScore,
   ready,
   shownPieces,
@@ -126,7 +127,8 @@ test.describe('botões da pausa pelo teclado', () => {
         await page.keyboard.press('p');
         const button = paused(page).getByRole('button', { name });
         await page.keyboard.press('Tab');
-        if (name === 'Reiniciar') await page.keyboard.press('Tab');
+        // Entre os dois botões ficam silenciar e os dois volumes.
+        if (name === 'Reiniciar') await pressTimes(page, 'Tab', 4);
         await expect(button).toBeFocused();
         await page.keyboard.press(key);
 
@@ -144,8 +146,9 @@ test.describe('botões da pausa pelo teclado', () => {
 test('o primeiro botão e a ordem da tela inicial seguem o protótipo', async ({ page }) => {
   await openGame(page);
   await expect(ready(page).locator('h1, button, caption').filter({ visible: true })).toHaveText([
-    'Testris',
+    /Testris/,
     'Jogar',
+    /Som\s+ligado/,
     'Recordes',
     'Controles',
   ]);

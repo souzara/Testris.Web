@@ -6,6 +6,7 @@ import {
   expectPlaying,
   gameOver,
   loseGame,
+  miniatures,
   openGame,
   paused,
   ready,
@@ -57,7 +58,7 @@ for (const [height, minimum] of [
     const box = (await page.locator('#game').boundingBox())!;
     expect(box.width / 10).toBeGreaterThanOrEqual(minimum);
     const overlaps = await page.evaluate(() => {
-      const areas = ['#hold-area', '.plays > :first-child', '.plays > :last-child', '#pause', '#game', '.side-info'];
+      const areas = ['#hold-area', '.plays > :first-child', '.plays > :last-child', '#quick-mute', '#pause', '#game', '.side-info'];
       const boxes = areas.map((area) => document.querySelector(area)!.getBoundingClientRect());
       return areas.flatMap((a, i) =>
         areas.slice(i + 1).flatMap((b, j) => {
@@ -85,6 +86,15 @@ for (const [height, minimum] of [
   });
 }
 
+test('as miniaturas têm blocos de 18 px, como no computador', async ({ page }) => {
+  await startTouchGame(page);
+  await page.keyboard.press('c');
+  const sizes = async (panel: '#queue' | '#held') =>
+    (await miniatures(page, panel)).map(({ size }) => Math.floor(size / 2));
+  expect(await sizes('#held')).toEqual([18]);
+  expect(await sizes('#queue')).toEqual(Array(5).fill(18));
+});
+
 test('a tela inicial ensina os gestos, e não as teclas', async ({ page }) => {
   await openGame(page);
   await expect(ready(page).getByRole('table', { name: 'Gestos' }).getByRole('row')).toHaveText([
@@ -102,9 +112,9 @@ test('as áreas de toque têm ao menos 44 × 44 px', async ({ page }) => {
   await openGame(page);
   const check = async () => {
     const small = await page.evaluate(() =>
-      [...document.querySelectorAll('button, #hold-area')]
+      [...document.querySelectorAll('button, input, #hold-area')]
         .filter((element) => element.checkVisibility({ visibilityProperty: true }))
-        .map((element) => ({ name: element.id || element.textContent, box: element.getBoundingClientRect() }))
+        .map((element) => ({ name: element.id || element.getAttribute('aria-label') || element.textContent, box: element.getBoundingClientRect() }))
         .filter(({ box }) => box.width < 44 || box.height < 44)
         .map(({ name }) => name),
     );

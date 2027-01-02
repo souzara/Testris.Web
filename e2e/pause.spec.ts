@@ -62,7 +62,7 @@ test('o painel de pausa tem os botões de continuar e reiniciar e os controles',
   await page.keyboard.press('Escape');
   const panel = paused(page);
   await expect(panel.getByRole('heading', { name: 'Jogo pausado' })).toBeVisible();
-  await expect(panel.getByRole('button')).toHaveText(['Continuar', 'Reiniciar']);
+  await expect(panel.getByRole('button')).toHaveText(['Continuar', /Som\s+ligado/, 'Reiniciar']);
   await expect(panel.getByRole('row', { name: /^Pausar e continuar\s*P ou Esc$/ })).toBeVisible();
   await expect(panel.getByRole('row', { name: /^Reiniciar \(na pausa\)\s*R$/ })).toBeVisible();
   await expect(panel.getByRole('table', { name: 'Controles' })).toBeVisible();

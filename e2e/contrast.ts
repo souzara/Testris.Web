@@ -43,6 +43,8 @@ export async function textContrasts(page: Page): Promise<Measured[]> {
       if (!name || parent.closest('.title-text') || !parent.checkVisibility({ visibilityProperty: true })) {
         continue;
       }
+      // Um botão desativado fica esmaecido de propósito.
+      if (parent.closest('button:disabled')) continue;
       let opacity = 1;
       for (let element: Element | null = parent; element; element = element.parentElement) {
         opacity *= Number(getComputedStyle(element).opacity);
@@ -102,11 +104,18 @@ export async function pieceContrasts(page: Page): Promise<Measured[]> {
     const ratioOf = (a: number, b: number) => (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
 
     const middle = Math.floor(size / 2);
+    // Cor do tabuleiro, `--board`, em volta de cada bloco e da fantasma.
+    const outline = '15,23,42,255';
     const found: { name: string; ratio: number }[] = [];
     for (let row = 0; row < 20; row++) {
       for (let column = 0; column < 10; column++) {
         const [x, y] = [column * size, row * size];
         const opaque = (dx: number, dy: number) => context.getImageData(x + dx, y + dy, 1, 1).data[3] === 255;
+        const borders = [[0, middle], [size - 1, middle], [middle, 0], [middle, size - 1]];
+        const outlined = (dx: number, dy: number) =>
+          context.getImageData(x + dx, y + dy, 1, 1).data.join() === outline;
+        // Durante o deslize, a peça está entre duas posições, e os lados não estão onde se espera.
+        if (!borders.every(([dx, dy]) => outlined(dx, dy))) continue;
         // Meio de cada lado, a `inset` pixels da borda do bloco.
         const sides = (inset: number) =>
           [[inset, middle], [size - 1 - inset, middle], [middle, inset], [middle, size - 1 - inset]].map(
@@ -114,7 +123,10 @@ export async function pieceContrasts(page: Page): Promise<Measured[]> {
           );
         if (opaque(middle, middle)) {
           const center = luminanceAt(x + middle, y + middle);
-          const ratio = Math.min(...sides(0).map((edge) => ratioOf(center, edge)));
+          const edges = Array.from({ length: line }, (_, i) => sides(i));
+          const ratio = Math.min(
+            ...[0, 1, 2, 3].map((side) => Math.max(...edges.map((edge) => ratioOf(center, edge[side])))),
+          );
           found.push({ name: `bloco ${column},${row}`, ratio });
         } else if (opaque(line, middle)) {
           // Cada traço tem `line` pixels. Em um tremor, os das pontas se misturam com os vizinhos.
