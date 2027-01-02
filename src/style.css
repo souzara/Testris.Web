@@ -1,4 +1,3 @@
-/* Aparência básica, até a definição da identidade visual. */
 *,
 *::before,
 *::after {
@@ -9,7 +8,38 @@
   display: none !important;
 }
 
+/* Única definição das cores. O Canvas lê estas variáveis, e as que ele usa com transparência
+   precisam estar no formato #rrggbb. */
 :root {
+  --page-rgb: 11 17 32;
+  --board-rgb: 15 23 42;
+  --page: rgb(var(--page-rgb));
+  --board: rgb(var(--board-rgb));
+  --card: rgb(var(--page-rgb) / 88%);
+  --grid: rgb(148 163 184 / 9%);
+  --text: #e5e7eb;
+  --line: #64748b;
+  --table-line: #475569;
+  --control-line: #94a3b8;
+  --key: #1e293b;
+  --accent: #22d3ee;
+  --accent-light: #67e8f9;
+  --accent-dark: #0e7490;
+  --gold: #facc15;
+  --spin: #c084fc;
+  --combo: #fb923c;
+  --flash: #e0f2fe;
+  --spin-flash: #e9d5ff;
+  --highlight: rgb(255 255 255 / 45%);
+  --landed: #fff;
+  --focus: #fff;
+  --piece-i: #22d3ee;
+  --piece-o: #facc15;
+  --piece-t: #c084fc;
+  --piece-s: #4ade80;
+  --piece-z: #f87171;
+  --piece-j: #60a5fa;
+  --piece-l: #fb923c;
   --screen-height: 100vh;
   overscroll-behavior: none;
 }
@@ -35,8 +65,8 @@
 
 body {
   margin: 0;
-  background: #0b1120;
-  color: #e5e7eb;
+  background: var(--page);
+  color: var(--text);
   font-family: system-ui, sans-serif;
   font-size: 14px;
   line-height: 1.4;
@@ -51,7 +81,17 @@ dd {
 }
 
 h1 {
-  font-size: 32px;
+  position: relative;
+  line-height: 0;
+}
+
+/* O título visível é um desenho. O texto continua para leitores de tela. */
+.title-text {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 
 h2 {
@@ -60,6 +100,13 @@ h2 {
 
 canvas {
   display: block;
+}
+
+/* Fundo animado, atrás de tudo. */
+.backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
 }
 
 /* Partida no computador e no tablet: três colunas, com os painéis junto do tabuleiro. */
@@ -84,7 +131,18 @@ canvas {
 
 .playfield {
   position: absolute;
-  outline: 2px solid #64748b;
+  outline: 2px solid var(--line);
+}
+
+/* Os efeitos ficam atrás dos blocos, no mesmo lugar. */
+.effects {
+  position: absolute;
+  top: 0;
+  left: 0;
+}
+
+#game {
+  position: relative;
 }
 
 /* Largura e linhas fixas: nada muda de lugar quando textos ou peças aparecem. */
@@ -95,21 +153,52 @@ canvas {
   gap: 24px;
 }
 
+/* Fundo próprio sob os textos: o sombreado amplia a área sem ocupar espaço. */
+.hold-area,
+.side-info {
+  border-radius: 2px;
+  background: var(--card);
+  box-shadow: 0 0 0 8px var(--card);
+}
+
 .side-title {
   margin-bottom: 8px;
   font-size: 16px;
   font-weight: normal;
 }
 
-.side-line {
-  min-height: 1.4em;
+.held-state {
+  min-height: 22px;
+  margin-top: 8px;
   font-size: 16px;
+  line-height: 22px;
   white-space: nowrap;
+}
+
+.plays {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+}
+
+.pill {
+  min-height: 24px;
+  padding: 0 6px;
+  border-radius: 4px;
+  font-size: 16px;
+  line-height: 24px;
+  white-space: nowrap;
+  transform-origin: 0 50%;
+}
+
+.pill:not(:empty) {
+  background: rgb(var(--page-rgb) / 92%);
 }
 
 .miniatures {
   width: 100px;
-  outline: 2px solid #64748b;
+  outline: 2px solid var(--line);
 }
 
 #held {
@@ -120,12 +209,44 @@ canvas {
   height: 260px;
 }
 
-.miniatures + .side-line {
-  margin-top: 8px;
-}
-
 .play-name {
   font-weight: bold;
+}
+
+.play-bonus {
+  color: var(--gold);
+}
+
+.combo {
+  color: var(--combo);
+  font-weight: bold;
+}
+
+/* Ícones da partida: a pausa em cima e o som embaixo. */
+.tools {
+  position: absolute;
+  top: 0;
+  right: 0;
+  z-index: 1;
+  display: flex;
+  flex-direction: column-reverse;
+  gap: 8px;
+}
+
+.tools button {
+  display: grid;
+  place-items: center;
+  align-content: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  font-size: 11px;
+  line-height: 13px;
+}
+
+.tools button:disabled {
+  opacity: 0.4;
+  cursor: default;
 }
 
 .side-info {
@@ -147,6 +268,7 @@ canvas {
   font-size: 26px;
   font-weight: bold;
   font-variant-numeric: tabular-nums;
+  transform-origin: 0 50%;
 }
 
 /* Título curto da fila, só na coluna estreita do celular. */
@@ -154,7 +276,7 @@ canvas {
   display: none;
 }
 
-/* Pausa e fim de jogo, sobre o tabuleiro. Rolam por dentro se ele for pequeno demais. */
+/* Pausa e fim de jogo. Rolam por dentro se a tela for pequena demais. */
 .panel {
   position: absolute;
   inset: 0;
@@ -165,8 +287,33 @@ canvas {
   gap: 14px;
   padding: 12px;
   overflow-y: auto;
-  background: rgb(15 23 42 / 88%);
   text-align: center;
+}
+
+.panel-over {
+  background: rgb(var(--board-rgb) / 76%);
+}
+
+/* A pausa cobre a tela toda: na largura do tabuleiro, o som e as teclas não cabem juntos. */
+.panel-paused {
+  position: fixed;
+  z-index: 1;
+  background: rgb(var(--page-rgb) / 93%);
+}
+
+.pause-body {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 20px 48px;
+  align-items: start;
+  width: min(100%, 760px);
+}
+
+.pause-main {
+  display: grid;
+  justify-items: center;
+  gap: 24px;
+  padding-top: 24px;
 }
 
 .panel > *,
@@ -174,21 +321,119 @@ canvas {
   flex: none;
 }
 
-.panel-controls {
-  width: 100%;
+/* Silenciar e volumes, no início e na pausa. */
+.sound {
+  display: grid;
+  grid-template-columns: 112px 1fr 1fr;
+  gap: 12px;
+  width: min(100%, 440px);
+  text-align: left;
 }
 
-/* Longe de "Continuar", porque um toque errado perde a partida. */
-.restart {
-  margin-top: 10px;
+.mute {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  width: 112px;
+  height: 44px;
+  padding: 0 8px;
+  font-size: 13px;
+  line-height: 16px;
+  text-align: left;
+}
+
+.mute strong,
+.mute span {
+  display: block;
+}
+
+.speaker-off,
+[data-muted] .speaker-on {
+  display: none;
+}
+
+[data-muted] .speaker-off {
+  display: inline;
+}
+
+.volume {
+  position: relative;
+  display: block;
+  height: 44px;
+  font-size: 13px;
+  line-height: 18px;
+}
+
+.volume-label {
+  position: absolute;
+  top: 0;
+  right: 0;
+  left: 0;
+  display: flex;
+  justify-content: space-between;
+  pointer-events: none;
+}
+
+.volume output {
+  font-weight: bold;
+  font-variant-numeric: tabular-nums;
+}
+
+.volume input {
+  --fill: var(--accent);
+  --track: linear-gradient(90deg, var(--fill) var(--value), var(--line) var(--value));
+  display: block;
+  width: 100%;
+  height: 44px;
+  margin: 0;
+  padding: 20px 0 0;
+  border-radius: 4px;
+  background: none;
+  cursor: pointer;
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+[data-muted] .volume input {
+  --fill: var(--control-line);
+}
+
+.volume input::-webkit-slider-runnable-track {
+  height: 6px;
+  border-radius: 3px;
+  background: var(--track);
+}
+
+.volume input::-moz-range-track {
+  height: 6px;
+  border-radius: 3px;
+  background: var(--track);
+}
+
+.volume input::-webkit-slider-thumb {
+  width: 18px;
+  height: 18px;
+  margin-top: -6px;
+  border: 3px solid var(--fill);
+  border-radius: 4px;
+  background: var(--board);
+  -webkit-appearance: none;
+}
+
+.volume input::-moz-range-thumb {
+  width: 12px;
+  height: 12px;
+  border: 3px solid var(--fill);
+  border-radius: 4px;
+  background: var(--board);
 }
 
 .record-notice {
   width: 100%;
   padding: 8px;
-  border: 1px solid #22d3ee;
+  border: 1px solid var(--accent);
   border-radius: 6px;
-  background: #0f172a;
+  background: var(--board);
   font-size: 16px;
 }
 
@@ -197,13 +442,17 @@ canvas {
 }
 
 .record-notice[data-first] {
-  border: 3px double #facc15;
+  border: 3px double var(--gold);
   font-size: 14px;
 }
 
 .record-notice[data-first] strong {
-  color: #facc15;
+  color: var(--gold);
   font-size: 20px;
+}
+
+.star {
+  display: inline-block;
 }
 
 /* Tela inicial, na tela toda. */
@@ -215,7 +464,7 @@ canvas {
   flex-direction: column;
   align-items: center;
   justify-content: safe center;
-  gap: 24px;
+  gap: 16px;
   padding: 12px;
   overflow-y: auto;
   text-align: center;
@@ -226,6 +475,13 @@ canvas {
   grid-template-columns: 1fr 1fr;
   gap: 48px;
   width: min(100%, 860px);
+}
+
+.start-columns > *,
+.start .sound {
+  border-radius: 2px;
+  background: rgb(var(--page-rgb) / 70%);
+  box-shadow: 0 0 0 4px rgb(var(--page-rgb) / 70%);
 }
 
 table {
@@ -243,7 +499,7 @@ caption {
 th,
 td {
   padding: 5px 0;
-  border-top: 1px solid #475569;
+  border-top: 1px solid var(--table-line);
 }
 
 .controls th {
@@ -292,20 +548,20 @@ td {
 }
 
 .records tbody tr:first-child td {
-  color: #facc15;
+  color: var(--gold);
   font-weight: bold;
 }
 
 .records-empty {
   padding: 16px 0;
-  border-top: 1px solid #475569;
+  border-top: 1px solid var(--table-line);
 }
 
 kbd {
   padding: 1px 5px;
-  border: 1px solid #94a3b8;
+  border: 1px solid var(--control-line);
   border-radius: 4px;
-  background: #1e293b;
+  background: var(--key);
   font: inherit;
 }
 
@@ -314,16 +570,26 @@ button {
   padding: 10px 24px;
   border: 0;
   border-radius: 6px;
-  background: #22d3ee;
-  color: #0f172a;
+  background: var(--accent);
+  color: var(--board);
   font: inherit;
   font-size: 16px;
   font-weight: bold;
+  box-shadow: 0 4px 0 var(--accent-dark);
   cursor: pointer;
 }
 
-button:focus-visible {
-  outline: 3px solid #fff;
+button:hover:enabled {
+  background: var(--accent-light);
+}
+
+button:active:enabled {
+  box-shadow: 0 1px 0 var(--accent-dark);
+  transform: translateY(3px);
+}
+
+:focus-visible {
+  outline: 3px solid var(--focus);
   outline-offset: 3px;
 }
 
@@ -333,27 +599,16 @@ button:focus-visible {
 }
 
 .secondary,
-.pause {
-  border: 1px solid #94a3b8;
-  background: rgb(15 23 42 / 60%);
-  color: #e5e7eb;
+.secondary:active:enabled {
+  border: 1px solid var(--control-line);
+  background: rgb(var(--board-rgb) / 88%);
+  color: var(--text);
   font-weight: normal;
+  box-shadow: none;
 }
 
-.pause {
-  position: absolute;
-  top: 0;
-  right: 0;
-  display: grid;
-  place-items: center;
-  width: 44px;
-  height: 44px;
-  padding: 0;
-}
-
-.pause:disabled {
-  opacity: 0.4;
-  cursor: default;
+.secondary:hover:enabled {
+  background: var(--key);
 }
 
 /* Pedido para voltar o celular em pé, acima de tudo. */
@@ -367,12 +622,38 @@ button:focus-visible {
   justify-content: center;
   gap: 12px;
   padding: 16px;
-  background: #0b1120;
+  background: var(--page);
   text-align: center;
 }
 
 .rotate p {
   font-size: 16px;
+}
+
+.rotate svg {
+  overflow: visible;
+  color: var(--accent);
+}
+
+/* Única animação fora do relógio do jogo: gira mesmo com a partida pausada. */
+@media (prefers-reduced-motion: no-preference) {
+  .device {
+    transform-box: fill-box;
+    transform-origin: center;
+    animation: upright 2.4s ease-in-out infinite;
+  }
+}
+
+@keyframes upright {
+  0%,
+  20% {
+    transform: rotate(90deg);
+  }
+
+  55%,
+  100% {
+    transform: rotate(0);
+  }
 }
 
 /* Tela estreita, como a do celular em pé: faixa superior e uma coluna ao lado do tabuleiro. */
@@ -392,20 +673,29 @@ button:focus-visible {
     display: contents;
   }
 
+  .hold-area,
+  .side-info {
+    box-shadow: 0 0 0 4px var(--card);
+  }
+
   .hold-area {
     grid-area: 1 / 1;
   }
 
-  /* Ocupa também a coluna do ícone de pausa, sem passar por baixo dele. */
+  /* Abaixo dos ícones da partida, que ocupam a mesma faixa. */
   .plays {
     grid-area: 1 / 2 / auto / 4;
-    padding: 24px 50px 0 0;
+    gap: 1px;
+    padding-top: 46px;
   }
 
-  .pause {
-    position: static;
-    grid-area: 1 / 3;
+  .tools {
+    position: relative;
+    grid-area: 1 / 2 / auto / 4;
+    flex-direction: row;
+    align-self: start;
     justify-self: end;
+    gap: 6px;
   }
 
   .board-area {
@@ -415,6 +705,7 @@ button:focus-visible {
 
   .side-info {
     grid-area: 2 / 3;
+    align-self: start;
     gap: 12px;
   }
 
@@ -432,11 +723,13 @@ button:focus-visible {
     line-height: 20px;
   }
 
-  .side-line {
+  .pill {
+    min-height: 18px;
     font-size: 14px;
+    line-height: 18px;
   }
 
-  .miniatures + .side-line {
+  .held-state {
     min-height: 18px;
     margin-top: 4px;
     font-size: 13px;
@@ -454,6 +747,7 @@ button:focus-visible {
 
   .stats dt {
     font-size: 13px;
+    line-height: 18px;
   }
 
   .stats dd {
@@ -463,7 +757,21 @@ button:focus-visible {
 
   .panel {
     gap: 12px;
-    padding: 10px;
+  }
+
+  .pause-body {
+    grid-template-columns: 1fr;
+    gap: 20px;
+    justify-items: center;
+  }
+
+  .pause-main {
+    display: contents;
+  }
+
+  /* Longe de "Continuar", porque um toque errado perde a partida. */
+  .restart {
+    order: 1;
   }
 
   .panel .stats {
@@ -498,13 +806,5 @@ button:focus-visible {
   td {
     padding: 1px 0;
     line-height: 19px;
-  }
-
-  .panel table {
-    font-size: 12px;
-  }
-
-  .panel td {
-    line-height: 17px;
   }
 }

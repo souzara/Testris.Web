@@ -12,6 +12,7 @@ import {
   type GameState,
   type MoveDirection,
 } from '../rules/game';
+import type { GameEvent } from '../rules/events';
 import type { Random } from '../rules/pieces';
 import type { KeyAction } from './keyboard';
 import { LateralRepeat } from './repeat';
@@ -23,6 +24,7 @@ export class GameController {
   private softDropping = false;
   /** Número da peça acelerada pelo toque. A aceleração não passa para a seguinte. */
   private touchDropPiece: number | undefined;
+  private events: GameEvent[] = [];
 
   constructor(
     private readonly random: Random,
@@ -35,6 +37,13 @@ export class GameController {
 
   get game(): GameState {
     return this.state;
+  }
+
+  /** Entrega, uma única vez e na ordem, o que aconteceu desde a última chamada. */
+  takeEvents(): GameEvent[] {
+    const events = this.events;
+    this.events = [];
+    return events;
   }
 
   /** `repeated` indica a repetição do sistema, que nunca executa uma ação. */
@@ -150,6 +159,10 @@ export class GameController {
 
   private update(next: GameState): void {
     const ended = next.status === 'gameOver' && this.state.status !== 'gameOver';
+    if (next.events.length > 0) {
+      this.events.push(...next.events);
+      next = { ...next, events: [] };
+    }
     this.state = next;
     // Fora da partida, nenhuma tecla fica presa: para agir de novo, precisa de um novo toque.
     if (next.status !== 'playing') {

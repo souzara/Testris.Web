@@ -1,5 +1,6 @@
 // Regras do jogo: este módulo não pode depender do desenho, do Canvas nem da página.
 import { clearLines, createBoard, fits, HIDDEN_ROWS, placePiece, type Board } from './board';
+import type { ClearedRow, GameEvent } from './events';
 import {
   pieceBlocks,
   rotationCandidates,
@@ -10,7 +11,7 @@ import {
   type Random,
   type RotationDirection,
 } from './pieces';
-import { scorePlay, type Streaks } from './scoring';
+import { comboNumber, scorePlay, type Streaks } from './scoring';
 import { detectTSpin, type TSpin } from './t-spin';
 
 export type GameStatus = 'ready' | 'playing' | 'paused' | 'gameOver';
@@ -52,6 +53,8 @@ export interface GameState extends Streaks {
   readonly lastPlay: Play | null;
   /** Tempo de partida desde a última jogada, em milissegundos. */
   readonly playElapsed: number;
+  /** O que aconteceu, em ordem, e ainda não foi entregue pelo controlador. */
+  readonly events: readonly GameEvent[];
 }
 
 /** Quantidade de próximas peças mostradas, sempre disponível na fila durante a partida. */
@@ -93,6 +96,7 @@ export function createGame(): GameState {
     difficultStreak: false,
     lastPlay: null,
     playElapsed: 0,
+    events: [],
   };
 }
 
@@ -119,7 +123,7 @@ export function movePiece(state: GameState, direction: MoveDirection): GameState
   }
   const moved = { ...state.piece, x: state.piece.x + (direction === 'left' ? -1 : 1) };
   return fits(state.board, moved)
-    ? adjustPiece({ ...state, rotationKick: null }, state.piece, moved)
+    ? adjustPiece(withEvent({ ...state, rotationKick: null }, { type: 'move' }), state.piece, moved)
     : state;
 }
 
@@ -130,7 +134,11 @@ export function rotatePiece(state: GameState, direction: RotationDirection): Gam
   const candidates = rotationCandidates(state.piece, direction);
   const rotationKick = candidates.findIndex((piece) => fits(state.board, piece));
   return rotationKick >= 0
-    ? adjustPiece({ ...state, rotationKick }, state.piece, candidates[rotationKick])
+    ? adjustPiece(
+        withEvent({ ...state, rotationKick }, { type: 'rotate' }),
+        state.piece,
+        candidates[rotationKick],
+      )
     : state;
 }
 
@@ -139,7 +147,7 @@ export function holdPiece(state: GameState, random: Random): GameState {
   if (state.status !== 'playing' || !state.piece || state.holdUsed) {
     return state;
   }
-  const next = { ...state, held: state.piece.type, holdUsed: true };
+  const next = withEvent({ ...state, held: state.piece.type, holdUsed: true }, { type: 'hold' });
   return state.held ? spawn(next, state.held) : spawnNext(next, random);
 }
 
@@ -160,7 +168,7 @@ export function hardDrop(state: GameState, random: Random): GameState {
   const distance = piece.y - state.piece.y;
   const score = state.score + distance * HARD_DROP_POINTS;
   const rotationKick = distance > 0 ? null : state.rotationKick;
-  return lockPiece({ ...state, score, rotationKick }, piece, random);
+  return lockPiece({ ...state, score, rotationKick }, piece, random, state.piece);
 }
 
 /**
@@ -250,7 +258,11 @@ export function fallIntervalMs(level: number): number {
 }
 
 function newGame(random: Random): GameState {
-  return spawnNext({ ...createGame(), status: 'playing' }, random);
+  return spawnNext(withEvent({ ...createGame(), status: 'playing' }, { type: 'start' }), random);
+}
+
+function withEvent(state: GameState, event: GameEvent): GameState {
+  return { ...state, events: [...state.events, event] };
 }
 
 function oneRowDown(piece: Piece): Piece {
@@ -282,10 +294,22 @@ function trackLowestRow(state: GameState, piece: Piece): GameState {
     : { ...state, piece };
 }
 
-function lockPiece(state: GameState, piece: Piece, random: Random): GameState {
+/** `droppedFrom` é a posição de onde a peça foi derrubada, se ela não se fixou sozinha. */
+function lockPiece(
+  before: GameState,
+  piece: Piece,
+  random: Random,
+  droppedFrom?: Piece,
+): GameState {
+  const state = withEvent(before, {
+    type: 'lock',
+    piece,
+    from: droppedFrom ?? piece,
+    dropped: droppedFrom !== undefined,
+  });
   const placed = placePiece(state.board, piece);
   if (bottomRow(piece) < HIDDEN_ROWS) {
-    return { ...state, status: 'gameOver', board: placed, piece: null };
+    return endGame({ ...state, board: placed });
   }
   const spin = detectTSpin(state.board, piece, state.rotationKick);
   const { board, cleared } = clearLines(placed);
@@ -296,7 +320,7 @@ function lockPiece(state: GameState, piece: Piece, random: Random): GameState {
     state.level,
     state,
   );
-  const locked: GameState = {
+  let locked: GameState = {
     ...state,
     board,
     lines,
@@ -306,22 +330,38 @@ function lockPiece(state: GameState, piece: Piece, random: Random): GameState {
     difficultStreak,
     holdUsed: false,
   };
-  return spawnNext(
-    cleared > 0 || spin !== 'none' ? recordPlay(locked, spin, cleared, difficultBonus) : locked,
-    random,
-  );
+  if (cleared > 0 || spin !== 'none') {
+    locked = recordPlay(locked, spin, completeRows(placed), difficultBonus);
+  }
+  if (locked.level > state.level) {
+    locked = withEvent(locked, { type: 'levelUp', level: locked.level });
+  }
+  return spawnNext(locked, random);
+}
+
+function completeRows(board: Board): ClearedRow[] {
+  return board.flatMap((cells, row) => (cells.includes(null) ? [] : [{ row, cells }]));
+}
+
+function endGame(state: GameState): GameState {
+  return withEvent({ ...state, status: 'gameOver', piece: null }, { type: 'gameOver' });
 }
 
 function recordPlay(
   state: GameState,
   spin: TSpin,
-  lines: number,
+  rows: readonly ClearedRow[],
   difficultBonus: boolean,
 ): GameState {
+  const lines = rows.length;
   const previous = state.lastPlay;
   const repeated =
     previous?.spin === spin && previous.lines === lines && isPlayShowing(state);
-  return { ...state, lastPlay: { spin, lines, difficultBonus, repeated }, playElapsed: 0 };
+  const play: Play = { spin, lines, difficultBonus, repeated };
+  return withEvent(
+    { ...state, lastPlay: play, playElapsed: 0 },
+    { type: 'play', play, rows, combo: comboNumber(state.clearStreak) },
+  );
 }
 
 function spawnNext(state: GameState, random: Random): GameState {
@@ -338,7 +378,7 @@ function spawnNext(state: GameState, random: Random): GameState {
 function spawn(state: GameState, type: PieceType): GameState {
   const spawned = spawnPiece(type);
   if (!fits(state.board, spawned)) {
-    return { ...state, status: 'gameOver', piece: null };
+    return endGame(state);
   }
   const piece = isGrounded(state.board, spawned) ? spawned : oneRowDown(spawned);
   return {

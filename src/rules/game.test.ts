@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { createBoard, type Board, type Cell } from './board';
+import { createBoard, HIDDEN_ROWS, type Board, type Cell } from './board';
 import {
   advance,
   createGame,
@@ -7,6 +7,7 @@ import {
   fallIntervalMs,
   hardDrop,
   holdPiece,
+  LOCK_DELAY_MS,
   MAX_LOCK_RESETS,
   movePiece,
   NEXT_COUNT,
@@ -691,5 +692,75 @@ describe('identificação da peça em jogo', () => {
     const next = advance(state, 19 * 50 + 500 + 400, true, randomO, state.pieceCount);
     expect(next).toMatchObject({ pieceCount: 2, score: 19 });
     expect(next.fallProgress).toBeCloseTo(0.4);
+  });
+});
+
+describe('acontecimentos', () => {
+  const types = (state: GameState) => state.events.map(({ type }) => type);
+  /** Linhas completas, menos a coluna 9, onde entra uma I em pé. */
+  const almostFull = (...rows: number[]) =>
+    boardWith(Object.fromEntries(rows.map((row) => [row, rowWithGaps(9)])));
+
+  test('começar, mover, girar e guardar são registrados, na ordem', () => {
+    let state = startGame(createGame(), randomO);
+    expect(types(state)).toEqual(['start']);
+    state = holdPiece(rotatePiece(movePiece(state, 'left'), 'right'), randomO);
+    expect(types(state)).toEqual(['start', 'move', 'rotate', 'hold']);
+    expect(types(restartGame(pauseGame(state), randomO))).toEqual(['start']);
+  });
+
+  test('ações que não acontecem, a queda e a pausa não registram nada', () => {
+    const wall = playing(flatT(25, 0));
+    expect(types(movePiece(wall, 'left'))).toEqual([]);
+    expect(types(holdPiece({ ...wall, holdUsed: true }, randomO))).toEqual([]);
+    expect(types(run(wall, 400, true))).toEqual([]);
+    expect(types(resumeGame(pauseGame(wall)))).toEqual([]);
+    // Presa entre os blocos, sem nenhum ajuste que caiba.
+    const stuck = playing(
+      { type: 'I', rotation: 'R', x: 7, y: 36 },
+      { board: almostFull(...Array.from({ length: 20 }, (_, y) => HIDDEN_ROWS + y)) },
+    );
+    expect(types(rotatePiece(stuck, 'right'))).toEqual([]);
+  });
+
+  test('a fixação informa a peça, de onde caiu e se foi derrubada', () => {
+    const from = flatT(25);
+    expect(hardDrop(playing(from), randomO).events).toEqual([
+      { type: 'lock', piece: flatT(38), from, dropped: true },
+    ]);
+    expect(run(playing(RESTING_T), LOCK_DELAY_MS).events).toEqual([
+      { type: 'lock', piece: RESTING_T, from: RESTING_T, dropped: false },
+    ]);
+  });
+
+  test('a jogada traz as linhas como estavam antes de sair, e o combo', () => {
+    const board = almostFull(37, 39);
+    const { events } = hardDrop(playing(standingI(20), { board, clearStreak: 2 }), randomO);
+    expect(events.map(({ type }) => type)).toEqual(['lock', 'play']);
+    const full = [...Array<Cell>(9).fill('J'), 'I'];
+    expect(events[1]).toEqual({
+      type: 'play',
+      play: { spin: 'none', lines: 2, difficultBonus: false, repeated: false },
+      rows: [
+        { row: 37, cells: full },
+        { row: 39, cells: full },
+      ],
+      combo: 2,
+    });
+  });
+
+  test('fixar, jogada, nível e fim de jogo saem nesta ordem', () => {
+    const board = almostFull(39).map((row, y) => (y === 18 || y === 19 ? rowWithGaps(9) : row));
+    const state = hardDrop(
+      playing(standingI(36), { board, lines: 9, queue: Array<PieceType>(6).fill('O') }),
+      randomO,
+    );
+    expect(types(state)).toEqual(['lock', 'play', 'levelUp', 'gameOver']);
+    expect(state.events[2]).toEqual({ type: 'levelUp', level: 2 });
+  });
+
+  test('fixar acima da área visível registra a fixação e o fim', () => {
+    const board = boardWith({ 20: rowWithGaps(0) });
+    expect(types(hardDrop(playing(flatT(18), { board }), randomO))).toEqual(['lock', 'gameOver']);
   });
 });

@@ -8,9 +8,15 @@
     <link rel="stylesheet" href="/src/style.css" />
   </head>
   <body>
+    <canvas id="backdrop" class="backdrop" aria-hidden="true"></canvas>
+
     <section id="panel-ready" class="start" aria-labelledby="title-ready">
-      <h1 id="title-ready">Testris</h1>
+      <h1 id="title-ready">
+        <span class="title-text">Testris</span>
+        <canvas id="title" aria-hidden="true"></canvas>
+      </h1>
       <button type="button" class="play-button" data-action="start">Jogar</button>
+      <div class="sound" role="group" aria-label="Som" data-sound></div>
       <div class="start-columns">
         <div>
           <table class="records">
@@ -39,31 +45,25 @@
         <div id="hold-area" class="hold-area">
           <h2 class="side-title">Peça guardada</h2>
           <canvas id="held" class="miniatures" width="100" height="52" role="img" aria-label="Miniatura da peça guardada"></canvas>
-          <p id="held-state" class="side-line"></p>
+          <p id="held-state" class="held-state"></p>
         </div>
         <div class="plays">
-          <p id="play-name" class="side-line play-name"></p>
-          <p id="play-bonus" class="side-line"></p>
-          <p id="combo" class="side-line"></p>
+          <p id="play-name" class="pill play-name"></p>
+          <p id="play-bonus" class="pill play-bonus"></p>
+          <p id="combo" class="pill combo"></p>
         </div>
       </aside>
 
       <!-- O tamanho da área vem só do CSS. O do Canvas é calculado a partir dele. -->
       <div id="board-area" class="board-area">
         <div id="playfield" class="playfield">
+          <canvas id="effects" class="effects" aria-hidden="true"></canvas>
           <canvas id="game" width="270" height="540" role="img" aria-label="Tabuleiro do jogo"></canvas>
 
-          <section id="panel-paused" class="panel" aria-labelledby="title-paused" hidden>
-            <h2 id="title-paused">Jogo pausado</h2>
-            <button type="button" data-action="resume">Continuar</button>
-            <div class="panel-controls" data-controls></div>
-            <button type="button" class="secondary restart" data-action="restart">Reiniciar</button>
-          </section>
-
-          <section id="panel-game-over" class="panel" aria-labelledby="title-game-over" hidden>
+          <section id="panel-game-over" class="panel panel-over" aria-labelledby="title-game-over" hidden>
             <h2 id="title-game-over">Fim de jogo</h2>
             <p id="record-notice" class="record-notice" hidden>
-              <strong id="record-title"></strong>
+              <strong id="record-title"><span id="record-star" class="star"></span><span id="record-name"></span></strong>
               <span id="record-detail"></span>
             </p>
             <dl class="stats">
@@ -78,11 +78,22 @@
       </div>
 
       <aside class="side side-right" aria-label="Próximas peças e placar">
-        <button type="button" id="pause" class="pause" data-action="pause" aria-label="Pausar" disabled>
-          <svg width="18" height="18" viewBox="0 0 18 18" fill="currentColor" aria-hidden="true">
-            <path d="M3 2h4v14H3zM11 2h4v14h-4z" />
-          </svg>
-        </button>
+        <div class="tools">
+          <!-- Fora da ordem do teclado: durante a partida, Espaço e Enter são do jogo. -->
+          <button type="button" id="quick-mute" class="secondary" tabindex="-1" disabled>
+            <svg width="20" height="18" viewBox="0 0 20 18" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+              <path d="M1 6h3l5-4v14l-5-4H1z" fill="currentColor" stroke="none" />
+              <path class="speaker-on" d="M12 6q2 3 0 6M15 3q4 6 0 12" />
+              <path class="speaker-off" d="M12 6l6 6M18 6l-6 6" />
+            </svg>
+            <span id="quick-mute-text"></span>
+          </button>
+          <button type="button" id="pause" class="secondary" data-action="pause" aria-label="Pausar" disabled>
+            <svg width="18" height="18" viewBox="0 0 18 18" fill="currentColor" aria-hidden="true">
+              <path d="M3 2h4v14H3zM11 2h4v14h-4z" />
+            </svg>
+          </button>
+        </div>
         <div class="side-info">
           <div>
             <h2 class="side-title"><span class="wide-only">Próximas peças</span><span class="narrow-only">Próximas</span></h2>
@@ -97,10 +108,24 @@
       </aside>
     </main>
 
+    <section id="panel-paused" class="panel panel-paused" aria-labelledby="title-paused" hidden>
+      <h2 id="title-paused">Jogo pausado</h2>
+      <div class="pause-body">
+        <div class="pause-main">
+          <button type="button" class="play-button" data-action="resume">Continuar</button>
+          <div class="sound" role="group" aria-label="Som" data-sound></div>
+          <button type="button" class="secondary restart" data-action="restart">Reiniciar</button>
+        </div>
+        <div data-controls></div>
+      </div>
+    </section>
+
     <section id="rotate" class="rotate" role="alert" hidden>
-      <svg width="72" height="72" viewBox="0 0 72 72" fill="none" stroke="#22d3ee" stroke-width="3" aria-hidden="true">
-        <rect x="21" y="8" width="30" height="56" rx="5" />
-        <path d="M32 57h8" />
+      <svg width="72" height="72" viewBox="0 0 72 72" fill="none" stroke="currentColor" stroke-width="3" aria-hidden="true">
+        <g class="device">
+          <rect x="21" y="8" width="30" height="56" rx="5" />
+          <path d="M32 57h8" />
+        </g>
       </svg>
       <h2>Volte o celular em pé</h2>
       <p id="rotate-text"></p>
@@ -133,6 +158,26 @@
           <tr><th scope="row">Começar e jogar de novo</th><td><kbd>Enter</kbd></td></tr>
         </tbody>
       </table>
+    </template>
+
+    <!-- Controles de som, copiados para a tela inicial e a pausa. -->
+    <template id="sound-controls">
+      <button type="button" class="secondary mute" data-mute>
+        <svg width="20" height="18" viewBox="0 0 20 18" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+          <path d="M1 6h3l5-4v14l-5-4H1z" fill="currentColor" stroke="none" />
+          <path class="speaker-on" d="M12 6q2 3 0 6M15 3q4 6 0 12" />
+          <path class="speaker-off" d="M12 6l6 6M18 6l-6 6" />
+        </svg>
+        <span><strong>Som</strong> <span data-mute-state></span></span>
+      </button>
+      <label class="volume">
+        <span class="volume-label">Efeitos <output></output></span>
+        <input type="range" min="0" max="100" step="5" data-volume="effects" aria-label="Efeitos, volume" />
+      </label>
+      <label class="volume">
+        <span class="volume-label">Música <output></output></span>
+        <input type="range" min="0" max="100" step="5" data-volume="music" aria-label="Música, volume" />
+      </label>
     </template>
     <script type="module" src="/src/main.ts"></script>
   </body>

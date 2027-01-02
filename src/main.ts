@@ -1,11 +1,25 @@
+import { CuePicker } from './audio/cues';
+import { AudioEngine } from './audio/engine';
+import { SoundStore, type SoundPreferences, type VolumeName } from './audio/preferences';
+import { EffectsEngine, type EffectsView, type PopTarget } from './effects/engine';
 import { GameController } from './input/controller';
 import type { GestureTarget } from './input/gestures';
 import { pressedAction, releasedAction } from './input/keyboard';
 import { TouchInput } from './input/touch';
 import { RecordStore } from './records/store';
+import { BlockSet } from './render/blocks';
+import { Backdrop, renderBoardEffects } from './render/effects';
+import { readPalette } from './render/palette';
 import { playName } from './render/play-name';
 import { render, renderHeld, renderQueue } from './render/renderer';
 import { blockPixels } from './render/scale';
+import {
+  MIN_MARKED_SIZE,
+  renderTitle,
+  TITLE_COLUMNS,
+  TITLE_ROWS,
+  titleBlockSize,
+} from './render/title';
 import { BOARD_WIDTH, VISIBLE_ROWS } from './rules/board';
 import { createGame, visiblePlay, type GameState, type GameStatus } from './rules/game';
 import { comboNumber } from './rules/scoring';
@@ -26,7 +40,11 @@ function createContext(selector: string): CanvasRenderingContext2D {
   return context;
 }
 
+const palette = readPalette(document.documentElement);
 const context = createContext('#game');
+const effectsContext = createContext('#effects');
+const backdropContext = createContext('#backdrop');
+const titleContext = createContext('#title');
 const queueContext = createContext('#queue');
 const heldContext = createContext('#held');
 
@@ -35,6 +53,8 @@ const boardArea = findElement('#board-area');
 const playfield = findElement('#playfield');
 const holdArea = findElement('#hold-area');
 const pauseButton = findElement<HTMLButtonElement>('#pause');
+const quickMute = findElement<HTMLButtonElement>('#quick-mute');
+const quickMuteText = findElement('#quick-mute-text');
 const rotateNotice = findElement('#rotate');
 const rotateText = findElement('#rotate-text');
 
@@ -47,32 +67,56 @@ const recordsHead = findElement('#records-head');
 const recordRows = findElement('#records');
 const recordsEmpty = findElement('#records-empty');
 const recordNotice = findElement('#record-notice');
-const recordTitle = findElement('#record-title');
+const recordStar = findElement('#record-star');
+const recordName = findElement('#record-name');
 const recordDetail = findElement('#record-detail');
 
 const startScreen = findElement('#panel-ready');
+const gameOverPanel = findElement('#panel-game-over');
 const panels: Partial<Record<GameStatus, HTMLElement>> = {
   ready: startScreen,
   paused: findElement('#panel-paused'),
-  gameOver: findElement('#panel-game-over'),
+  gameOver: gameOverPanel,
 };
+/** Os pontos da partida sobem aos poucos, por isso ficam fora dos demais números. */
+const liveScore = findElement('#scoreboard [data-stat="score"]');
+const liveLevel = findElement('#scoreboard [data-stat="level"]');
 const stats = (['score', 'level', 'lines'] as const).map((name) => ({
   name,
-  elements: document.querySelectorAll(`[data-stat="${name}"]`),
+  elements: [...document.querySelectorAll(`[data-stat="${name}"]`)].filter(
+    (element) => element !== liveScore,
+  ),
 }));
 
-const controls = findElement<HTMLTemplateElement>('#controls');
-for (const container of document.querySelectorAll('[data-controls]')) {
-  container.append(controls.content.cloneNode(true));
+for (const [template, containers] of [
+  ['#controls', '[data-controls]'],
+  ['#sound-controls', '[data-sound]'],
+]) {
+  const { content } = findElement<HTMLTemplateElement>(template);
+  for (const container of document.querySelectorAll(containers)) {
+    container.append(content.cloneNode(true));
+  }
 }
+const muteButtons = document.querySelectorAll<HTMLButtonElement>('[data-mute]');
+const volumeInputs = document.querySelectorAll<HTMLInputElement>('[data-volume]');
 
 const records = new RecordStore(() => localStorage);
 /** Lugar da última partida terminada na lista de recordes, ou `null` se ela não entrou. */
 let recordPlace: number | null = null;
 
+let initialGame = createGame();
+// Situação escolhida na página de demonstração, que só existe no servidor de desenvolvimento.
+if (import.meta.env.DEV) {
+  const name = new URLSearchParams(location.search).get('demo');
+  if (name) {
+    const { demoGame } = await import('./demo/scenarios');
+    initialGame = demoGame(name) ?? initialGame;
+  }
+}
+
 const controller = new GameController(
   () => Math.random(),
-  createGame(),
+  initialGame,
   ({ score, level, lines }) => {
     recordPlace = records.add({ score, level, lines, date: new Date().toISOString() });
   },
@@ -84,16 +128,51 @@ const sidewaysPhone = matchMedia(
   '(pointer: coarse) and (orientation: landscape) and (max-height: 500px)',
 );
 
+const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
+const effects = new EffectsEngine(reducedMotion.matches);
+const backdrop = new Backdrop(backdropContext, palette);
+
+const soundStore = new SoundStore(() => localStorage);
+const audio = new AudioEngine(() => new AudioContext(), soundStore.preferences);
+const cues = new CuePicker();
+
 let lastTime = performance.now();
 let density = 0;
 /** Lado de um bloco do tabuleiro, em pixels de CSS. */
 let blockSize = 0;
+/** Canto do tabuleiro na página, em pixels de CSS, sem o tremor. */
+const boardCorner = { left: 0, top: 0 };
+let boardBlocks = new BlockSet(1, palette);
+let titleBlocks = new BlockSet(1, palette);
 let shown: GameState | undefined;
+/** O que ainda precisa de um último desenho depois de parar de se mover. */
+const unsettled = { board: false, queue: false, title: false };
 
-/** Leva a partida até o instante atual. Fora da partida, só acompanha o relógio. */
+/** Medidas da página que os efeitos usam, em blocos do tabuleiro. */
+const effectsView: EffectsView = {
+  combo: () => {
+    const { left, top, width, height } = comboLine.getBoundingClientRect();
+    return [
+      (left + width / 2 - boardCorner.left) / blockSize,
+      (top + height / 2 - boardCorner.top) / blockSize,
+    ];
+  },
+  screen: () => ({
+    left: -boardCorner.left / blockSize,
+    top: -boardCorner.top / blockSize,
+    width: window.innerWidth / blockSize,
+    height: window.innerHeight / blockSize,
+  }),
+};
+
+/** Leva a partida e os efeitos até o instante atual. */
 function catchUp(): void {
   const now = performance.now();
-  controller.advance(Math.max(0, now - lastTime));
+  const elapsed = Math.max(0, now - lastTime);
+  controller.advance(elapsed);
+  if (!sidewaysPhone.matches) {
+    effects.advance(elapsed);
+  }
   lastTime = now;
   touch.sync(now);
 }
@@ -113,10 +192,13 @@ function heldStateText({ held, holdUsed }: GameState): string {
 
 function refreshSidePanels(game: GameState): void {
   if (game.queue !== shown?.queue) {
-    renderQueue(queueContext, game.queue);
+    if (shown) {
+      effects.shiftQueue();
+    }
+    renderQueue(queueContext, palette, game.queue, effects.queueOffset);
   }
   if (game.held !== shown?.held || game.holdUsed !== shown.holdUsed) {
-    renderHeld(heldContext, game.held, game.holdUsed);
+    renderHeld(heldContext, palette, game.held, game.holdUsed);
   }
   setText(heldState, heldStateText(game));
 
@@ -150,7 +232,8 @@ function refreshRecordNotice(): void {
   if (recordPlace === null) {
     return;
   }
-  setText(recordTitle, first ? '★ Primeiro lugar!' : 'Novo recorde!');
+  setText(recordStar, first ? '★' : '');
+  setText(recordName, first ? ' Primeiro lugar!' : 'Novo recorde!');
   setText(recordDetail, first ? 'Novo recorde' : `${recordPlace}º lugar`);
 }
 
@@ -162,9 +245,12 @@ function refreshScreens({ status }: GameState): void {
   }
   document.documentElement.toggleAttribute('data-playing', status === 'playing');
   layout.toggleAttribute('data-hidden', status === 'ready');
-  layout.inert = sideways || status === 'ready';
+  // A pausa e o início cobrem a partida. O fim de jogo fica dentro dela.
+  layout.inert = sideways || status === 'ready' || status === 'paused';
   startScreen.inert = sideways;
+  panels.paused!.inert = sideways;
   pauseButton.disabled = status !== 'playing';
+  quickMute.disabled = status !== 'playing';
 
   rotateNotice.hidden = !sideways;
   setText(
@@ -194,8 +280,117 @@ function refresh(): void {
     }
   }
   refreshSidePanels(game);
-  render(context, game);
+
+  const events = controller.takeEvents();
+  effects.handle(events, effectsView, recordPlace);
+  effects.sync(game);
+  audio.play(cues.pick(events));
+  if (events.some(({ type }) => type === 'start')) {
+    audio.rewindMusic();
+  }
+  if (game.status === 'playing') {
+    audio.playMusic();
+  } else {
+    audio.pauseMusic();
+  }
+
+  drawBoard(game);
+  showMotion();
+  if (game.status !== shown?.status) {
+    drawBackdrop();
+  }
   shown = game;
+}
+
+function drawBoard(game: GameState): void {
+  renderBoardEffects(effectsContext, palette, effects, boardBlocks.size);
+  render(context, boardBlocks, palette, game, effects);
+}
+
+const poppingElements: Record<PopTarget, HTMLElement> = {
+  playName: playNameLine,
+  playBonus: playBonusLine,
+  combo: comboLine,
+  level: liveLevel,
+  held: heldContext.canvas,
+};
+
+/** Leva à página os efeitos que não são desenhados no Canvas. */
+function showMotion(): void {
+  setText(liveScore, String(effects.shownScore));
+  for (const [target, element] of Object.entries(poppingElements)) {
+    const scale = effects.scaleOf(target as PopTarget);
+    setStyle(element, 'transform', scale === 1 ? '' : `scale(${scale})`);
+  }
+  const [shakeX, shakeY] = effects.shake;
+  setStyle(playfield, 'transform', shakeX || shakeY ? `translate(${shakeX}px, ${shakeY}px)` : '');
+
+  const { border } = effects;
+  const width = border && effects.isReduced ? border.width : 2;
+  setStyle(playfield, 'outline', border ? `${width}px solid ${palette[border.color]}` : '');
+  setStyle(playfield, 'boxShadow', border?.hard ? `0 0 0 ${width + 3}px ${palette.gold}` : '');
+
+  if (controller.game.status === 'gameOver') {
+    const { offset, opacity } = effects.notice;
+    setStyle(gameOverPanel, 'opacity', String(effects.panelOpacity));
+    setStyle(recordNotice, 'transform', offset ? `translateY(${offset}px)` : '');
+    setStyle(recordNotice, 'opacity', String(opacity));
+    setStyle(recordStar, 'transform', effects.starAngle ? `rotate(${effects.starAngle}deg)` : '');
+  }
+}
+
+const shownStyles = new Map<HTMLElement, Record<string, string>>();
+
+/** Só escreve o que mudou, para não refazer os estilos a cada quadro. */
+function setStyle(
+  element: HTMLElement,
+  property: 'transform' | 'outline' | 'boxShadow' | 'opacity',
+  value: string,
+): void {
+  const styles = shownStyles.get(element) ?? {};
+  if ((styles[property] ?? '') !== value) {
+    element.style[property] = value;
+    shownStyles.set(element, { ...styles, [property]: value });
+  }
+}
+
+/** Redesenha o que se move sem a partida mudar. Parado, nada é redesenhado. */
+function animate(): void {
+  const { game } = controller;
+  showMotion();
+  if (effects.boardMoving || unsettled.board) {
+    drawBoard(game);
+  }
+  if (effects.queueMoving || unsettled.queue) {
+    renderQueue(queueContext, palette, game.queue, effects.queueOffset);
+  }
+  if (game.status === 'ready' && (effects.titleMoving || unsettled.title)) {
+    renderTitle(titleContext, titleBlocks, effects);
+  }
+  unsettled.board = effects.boardMoving;
+  unsettled.queue = effects.queueMoving;
+  unsettled.title = effects.titleMoving;
+  // O fundo fica parado na pausa e com movimento reduzido.
+  if (!effects.isReduced && game.status !== 'paused') {
+    drawBackdrop();
+  }
+}
+
+function drawBackdrop(): void {
+  const onStart = controller.game.status === 'ready';
+  backdrop.render(effects, boardCorner.left, boardCorner.top, blockSize, onStart);
+}
+
+function resizeCanvas(
+  { canvas }: CanvasRenderingContext2D,
+  width: number,
+  height: number,
+  scale: number,
+): void {
+  canvas.width = width;
+  canvas.height = height;
+  canvas.style.width = `${width / scale}px`;
+  canvas.style.height = `${height / scale}px`;
 }
 
 /** Ajusta os Canvas ao espaço e à densidade da tela, o que apaga o desenho, e redesenha tudo. */
@@ -205,22 +400,32 @@ function resize(): void {
   const block = blockPixels(area.width, area.height, density);
   blockSize = block / density;
 
-  const { canvas } = context;
-  canvas.width = BOARD_WIDTH * block;
-  canvas.height = VISIBLE_ROWS * block;
-  canvas.style.width = `${BOARD_WIDTH * blockSize}px`;
-  canvas.style.height = `${VISIBLE_ROWS * blockSize}px`;
+  for (const board of [context, effectsContext]) {
+    resizeCanvas(board, BOARD_WIDTH * block, VISIBLE_ROWS * block, density);
+  }
+  boardBlocks = new BlockSet(block, palette);
   // Posição em pixels físicos inteiros: fora deles, o navegador borra o desenho.
   const left = area.left + (area.width - BOARD_WIDTH * blockSize) / 2;
-  playfield.style.left = `${Math.round(left * density) / density - area.left}px`;
-  playfield.style.top = `${Math.round(area.top * density) / density - area.top}px`;
+  boardCorner.left = Math.round(left * density) / density;
+  boardCorner.top = Math.round(area.top * density) / density;
+  playfield.style.left = `${boardCorner.left - area.left}px`;
+  playfield.style.top = `${boardCorner.top - area.top}px`;
 
   for (const { canvas: miniatures } of [queueContext, heldContext]) {
     miniatures.width = Math.round(miniatures.clientWidth * density);
     miniatures.height = Math.round(miniatures.clientHeight * density);
   }
+  // O fundo é só uma textura esmaecida: a densidade 1 basta e poupa o celular.
+  resizeCanvas(backdropContext, window.innerWidth, window.innerHeight, 1);
+  const titleSize = titleBlockSize(window.innerWidth, window.innerHeight);
+  const titleBlock = Math.round(titleSize * density);
+  resizeCanvas(titleContext, TITLE_COLUMNS * titleBlock, TITLE_ROWS * titleBlock, density);
+  titleBlocks = new BlockSet(titleBlock, palette, titleSize >= MIN_MARKED_SIZE);
+
   shown = undefined;
   refresh();
+  renderTitle(titleContext, titleBlocks, effects);
+  drawBackdrop();
 }
 
 const buttonActions: Record<string, () => void> = {
@@ -228,16 +433,90 @@ const buttonActions: Record<string, () => void> = {
   resume: () => controller.press('togglePause'),
   restart: () => controller.press('restart'),
   pause: () => controller.pause(),
-  showStart: () => controller.showStart(),
+  showStart: () => {
+    controller.showStart();
+    effects.showStart();
+  },
 };
 
 for (const button of document.querySelectorAll<HTMLButtonElement>('[data-action]')) {
   button.addEventListener('click', () => {
     catchUp();
     buttonActions[button.dataset.action!]();
-    button.blur();
+    releaseFocus();
     refresh();
   });
+}
+
+/** Ao trocar de tela, nenhum controle fica com o foco: as teclas voltam a ser do jogo. */
+function releaseFocus(): void {
+  if (document.activeElement instanceof HTMLElement) {
+    document.activeElement.blur();
+  }
+}
+
+/** Mostra o estado do som em todos os controles, que existem no início e na pausa. */
+function refreshSound({ muted, ...volumes }: SoundPreferences): void {
+  document.documentElement.toggleAttribute('data-muted', muted);
+  for (const button of muteButtons) {
+    button.setAttribute('aria-pressed', String(!muted));
+    setText(button.querySelector<HTMLElement>('[data-mute-state]')!, muted ? 'silenciado' : 'ligado');
+  }
+  setText(quickMuteText, muted ? 'Mudo' : 'Som');
+  quickMute.setAttribute('aria-label', muted ? 'Mudo: religar o som' : 'Som: silenciar');
+  for (const input of volumeInputs) {
+    const value = volumes[input.dataset.volume as VolumeName];
+    input.value = String(value);
+    input.style.setProperty('--value', `${value}%`);
+    input.setAttribute('aria-valuetext', `${value}%`);
+    input.parentElement!.querySelector('output')!.textContent = `${value}%`;
+  }
+}
+
+function changeSound(change: Partial<SoundPreferences>): void {
+  soundStore.update(change);
+  audio.setPreferences(soundStore.preferences);
+  refreshSound(soundStore.preferences);
+}
+
+const toggleMute = () => changeSound({ muted: !soundStore.preferences.muted });
+
+for (const button of muteButtons) {
+  button.addEventListener('click', toggleMute);
+}
+for (const input of volumeInputs) {
+  const name = input.dataset.volume as VolumeName;
+  input.addEventListener('input', () => {
+    changeSound({ [name]: Number(input.value) });
+    audio.sample(name);
+  });
+}
+refreshSound(soundStore.preferences);
+
+// O botão da partida nunca recebe o foco, para Espaço e Enter continuarem do jogo.
+quickMute.addEventListener('mousedown', (event) => event.preventDefault());
+quickMute.addEventListener('click', () => {
+  toggleMute();
+  quickMute.blur();
+});
+// Com outro dedo no tabuleiro, o navegador não gera o clique: o fim do toque faz o papel dele.
+quickMute.addEventListener(
+  'touchend',
+  (event) => {
+    event.preventDefault();
+    const { clientX, clientY } = event.changedTouches[0];
+    const { left, top, right, bottom } = quickMute.getBoundingClientRect();
+    const inside = clientX >= left && clientX <= right && clientY >= top && clientY <= bottom;
+    if (inside && !quickMute.disabled) {
+      toggleMute();
+    }
+  },
+  { passive: false },
+);
+
+// O navegador só libera o áudio em uma interação. Na captura, vem antes dos comandos do jogo.
+for (const type of ['click', 'touchend', 'keydown']) {
+  window.addEventListener(type, () => audio.unlock(), { capture: true });
 }
 
 window.addEventListener('keydown', (event) => {
@@ -258,11 +537,15 @@ window.addEventListener('keydown', (event) => {
     }
     return;
   }
+  // Com um volume em foco, as setas ajustam só ele.
+  if (focused instanceof HTMLInputElement && event.key.startsWith('Arrow')) {
+    return;
+  }
   event.preventDefault();
   catchUp();
   controller.press(action, event.repeat);
-  if (onButton && controller.game.status === 'playing') {
-    focused.blur();
+  if (controller.game.status === 'playing') {
+    releaseFocus();
   }
   refresh();
 });
@@ -319,8 +602,9 @@ function listenToTouch(
 }
 
 listenToTouch(context.canvas, (event) => {
-  const { left, width } = context.canvas.getBoundingClientRect();
-  return event.clientX < left + width / 2 ? 'left' : 'right';
+  // Não usa a posição do Canvas, que muda durante um tremor.
+  const middle = boardCorner.left + (BOARD_WIDTH * blockSize) / 2;
+  return event.clientX < middle ? 'left' : 'right';
 });
 listenToTouch(holdArea, () => 'hold');
 listenToTouch(pauseButton, () => 'pause');
@@ -345,7 +629,14 @@ sidewaysPhone.addEventListener('change', () => {
   refreshScreens(controller.game);
 });
 
+reducedMotion.addEventListener('change', () => {
+  effects.setReduced(reducedMotion.matches);
+  resize();
+});
+
 new ResizeObserver(resize).observe(boardArea);
+// A página pode mudar de tamanho sem o tabuleiro mudar, e o fundo cobre a página toda.
+window.addEventListener('resize', resize);
 
 function frame(): void {
   // Mudar de monitor ou de zoom pode alterar só a densidade, sem alterar a área do tabuleiro.
@@ -354,6 +645,9 @@ function frame(): void {
   }
   catchUp();
   refresh();
+  animate();
+  audio.update(controller.game.level);
+  cues.endFrame();
   requestAnimationFrame(frame);
 }
 

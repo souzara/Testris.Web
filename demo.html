@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Testris: demonstração</title>
+    <link rel="stylesheet" href="/src/style.css" />
+    <style>
+      main {
+        max-width: 640px;
+        margin: 0 auto;
+        padding: 16px;
+      }
+
+      a {
+        display: block;
+        padding: 12px 0;
+        border-bottom: 1px solid var(--table-line);
+        color: var(--accent);
+        font-size: 16px;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h2>Demonstração</h2>
+      <p>
+        Escolha a situação, toque em Continuar e derrube a peça. Para voltar a esta lista, use o botão
+        Voltar do navegador. O número entre parênteses é a intensidade do efeito.
+      </p>
+      <nav id="scenarios" aria-label="Situações"></nav>
+    </main>
+    <script type="module">
+      import { SCENARIOS } from '/src/demo/scenarios.ts';
+
+      document.querySelector('#scenarios').append(
+        ...SCENARIOS.map(({ name, title }) => {
+          const link = document.createElement('a');
+          link.href = `/?demo=${name}`;
+          link.textContent = title;
+          return link;
+        }),
+      );
+    </script>
+  </body>
+</html>
