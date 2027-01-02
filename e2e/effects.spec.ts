@@ -280,6 +280,26 @@ test.describe('contraste durante os efeitos', () => {
   }
 });
 
+test('no celular, o tremor não leva a última coluna para baixo do painel ao lado', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 640 });
+  await openDemo(page, 't-spin-tripla-dificil');
+  await page.keyboard.press('Space');
+  let [shaken, covered] = [0, -Infinity];
+  for (let i = 0; i < 20; i++) {
+    await page.clock.runFor(FRAME_MS);
+    if (await shake(page)) shaken++;
+    const over = await page.evaluate(() => {
+      const edge = (selector: string) => document.querySelector(selector)!.getBoundingClientRect();
+      // O fundo do painel passa 4 px da caixa dele.
+      return edge('#game').right - (edge('.side-info').left - 4);
+    });
+    covered = Math.max(covered, over);
+  }
+  expect(shaken).toBeGreaterThan(10);
+  // Só o contorno escuro do bloco, de 2/27 do lado, pode ficar coberto.
+  expect(covered).toBeLessThan((24 * 2) / 27);
+});
+
 test.describe('movimento reduzido', () => {
   const [accent, gold, spin] = ['rgb(34, 211, 238)', 'rgb(250, 204, 21)', 'rgb(192, 132, 252)'];
   for (const [name, color, width, hard] of [
