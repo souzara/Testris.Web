@@ -12,7 +12,7 @@ import { Backdrop, renderBoardEffects } from './render/effects';
 import { readPalette } from './render/palette';
 import { playName } from './render/play-name';
 import { render, renderHeld, renderQueue } from './render/renderer';
-import { blockPixels } from './render/scale';
+import { blockPixels, miniatureBlockPixels } from './render/scale';
 import {
   MIN_MARKED_SIZE,
   renderTitle,
@@ -143,6 +143,7 @@ let blockSize = 0;
 /** Canto do tabuleiro na página, em pixels de CSS, sem o tremor. */
 const boardCorner = { left: 0, top: 0 };
 let boardBlocks = new BlockSet(1, palette);
+let miniatureBlocks = new BlockSet(1, palette);
 let titleBlocks = new BlockSet(1, palette);
 let shown: GameState | undefined;
 /** O que ainda precisa de um último desenho depois de parar de se mover. */
@@ -195,10 +196,10 @@ function refreshSidePanels(game: GameState): void {
     if (shown) {
       effects.shiftQueue();
     }
-    renderQueue(queueContext, palette, game.queue, effects.queueOffset);
+    renderQueue(queueContext, miniatureBlocks, palette, game.queue, effects.queueOffset);
   }
   if (game.held !== shown?.held || game.holdUsed !== shown.holdUsed) {
-    renderHeld(heldContext, palette, game.held, game.holdUsed);
+    renderHeld(heldContext, miniatureBlocks, palette, game.held, game.holdUsed);
   }
   setText(heldState, heldStateText(game));
 
@@ -362,7 +363,7 @@ function animate(): void {
     drawBoard(game);
   }
   if (effects.queueMoving || unsettled.queue) {
-    renderQueue(queueContext, palette, game.queue, effects.queueOffset);
+    renderQueue(queueContext, miniatureBlocks, palette, game.queue, effects.queueOffset);
   }
   if (game.status === 'ready' && (effects.titleMoving || unsettled.title)) {
     renderTitle(titleContext, titleBlocks, effects);
@@ -415,6 +416,7 @@ function resize(): void {
     miniatures.width = Math.round(miniatures.clientWidth * density);
     miniatures.height = Math.round(miniatures.clientHeight * density);
   }
+  miniatureBlocks = new BlockSet(miniatureBlockPixels(density), palette);
   // O fundo é só uma textura esmaecida: a densidade 1 basta e poupa o celular.
   resizeCanvas(backdropContext, window.innerWidth, window.innerHeight, 1);
   const titleSize = titleBlockSize(window.innerWidth, window.innerHeight);

@@ -678,6 +678,14 @@ button:active:enabled {
     box-shadow: 0 0 0 4px var(--card);
   }
 
+  /* Acima do tabuleiro: no tremor, a borda dele alcança estes textos. */
+  .hold-area,
+  .plays,
+  .side-info {
+    position: relative;
+    z-index: 1;
+  }
+
   .hold-area {
     grid-area: 1 / 1;
   }

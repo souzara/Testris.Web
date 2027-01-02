@@ -2,9 +2,9 @@ import type { EffectsEngine } from '../effects/engine';
 import { BOARD_WIDTH, HIDDEN_ROWS, VISIBLE_ROWS } from '../rules/board';
 import { dropPosition, NEXT_COUNT, type GameState } from '../rules/game';
 import { pieceBlocks, type PieceType } from '../rules/pieces';
-import { BlockSet } from './blocks';
+import type { BlockSet } from './blocks';
 import type { Palette } from './palette';
-import { miniatureBlockPixels, outlinePixels } from './scale';
+import { outlinePixels } from './scale';
 
 const BLOCKED_OPACITY = 0.4;
 
@@ -77,6 +77,7 @@ function drawLanded(
  */
 export function renderQueue(
   context: CanvasRenderingContext2D,
+  blocks: BlockSet,
   palette: Palette,
   queue: readonly PieceType[],
   offset: number,
@@ -84,12 +85,13 @@ export function renderQueue(
   const slotHeight = context.canvas.height / NEXT_COUNT;
   clear(context, palette);
   queue.slice(0, NEXT_COUNT).forEach((type, index) => {
-    drawMiniature(context, palette, type, (index + offset) * slotHeight, slotHeight);
+    drawMiniature(context, blocks, type, (index + offset) * slotHeight, slotHeight);
   });
 }
 
 export function renderHeld(
   context: CanvasRenderingContext2D,
+  blocks: BlockSet,
   palette: Palette,
   type: PieceType | null,
   blocked: boolean,
@@ -97,7 +99,7 @@ export function renderHeld(
   clear(context, palette);
   if (type) {
     context.globalAlpha = blocked ? BLOCKED_OPACITY : 1;
-    drawMiniature(context, palette, type, 0, context.canvas.height);
+    drawMiniature(context, blocks, type, 0, context.canvas.height);
     context.globalAlpha = 1;
   }
 }
@@ -107,29 +109,24 @@ function clear(context: CanvasRenderingContext2D, palette: Palette): void {
   context.fillRect(0, 0, context.canvas.width, context.canvas.height);
 }
 
-let miniatureBlocks: BlockSet | undefined;
-
 /** Desenha a peça na rotação inicial, centralizada pelo seu tamanho real. */
 function drawMiniature(
   context: CanvasRenderingContext2D,
-  palette: Palette,
+  blocks: BlockSet,
   type: PieceType,
   slotTop: number,
   slotHeight: number,
 ): void {
-  const size = miniatureBlockPixels(context.canvas.width, slotHeight);
-  if (miniatureBlocks?.size !== size) {
-    miniatureBlocks = new BlockSet(size, palette);
-  }
-  const blocks = pieceBlocks({ type, rotation: '0', x: 0, y: 0 });
-  const columns = blocks.map(([x]) => x);
-  const rows = blocks.map(([, y]) => y);
+  const { size } = blocks;
+  const cells = pieceBlocks({ type, rotation: '0', x: 0, y: 0 });
+  const columns = cells.map(([x]) => x);
+  const rows = cells.map(([, y]) => y);
   const centered = (space: number, values: number[]) =>
     Math.round((space - (Math.min(...values) + Math.max(...values) + 1) * size) / 2);
   const left = centered(context.canvas.width, columns);
   const top = Math.round(slotTop) + centered(slotHeight, rows);
-  for (const [x, y] of blocks) {
-    context.drawImage(miniatureBlocks.block(type), left + x * size, top + y * size);
+  for (const [x, y] of cells) {
+    context.drawImage(blocks.block(type), left + x * size, top + y * size);
   }
 }
 
