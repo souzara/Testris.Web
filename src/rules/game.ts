@@ -30,6 +30,8 @@ export interface GameState extends Streaks {
   readonly board: Board;
   /** Peça em queda. Só existe com a partida em andamento ou pausada. */
   readonly piece: Piece | null;
+  /** Quantas peças já entraram em jogo na partida. Identifica a peça atual. */
+  readonly pieceCount: number;
   /** Próximas peças, na ordem em que entram. */
   readonly queue: readonly PieceType[];
   readonly held: PieceType | null;
@@ -75,6 +77,7 @@ export function createGame(): GameState {
     status: 'ready',
     board: createBoard(),
     piece: null,
+    pieceCount: 0,
     queue: [],
     held: null,
     holdUsed: false,
@@ -163,12 +166,15 @@ export function hardDrop(state: GameState, random: Random): GameState {
 /**
  * Aplica o tempo decorrido, um evento por vez (próxima linha ou fim do ajuste). Assim, o
  * resultado não depende de como o tempo foi dividido em quadros.
+ *
+ * Com `softDropPiece`, a aceleração só vale para a peça com esse `pieceCount`.
  */
 export function advance(
   state: GameState,
   elapsedMs: number,
   softDropping: boolean,
   random: Random,
+  softDropPiece?: number,
 ): GameState {
   let current = state;
   let remaining = elapsedMs;
@@ -195,7 +201,9 @@ export function advance(
       continue;
     }
 
-    const rowMs = fallIntervalMs(current.level) / (softDropping ? SOFT_DROP_FACTOR : 1);
+    const accelerated =
+      softDropping && (softDropPiece === undefined || softDropPiece === current.pieceCount);
+    const rowMs = fallIntervalMs(current.level) / (accelerated ? SOFT_DROP_FACTOR : 1);
     const timeToNextRow = (1 - current.fallProgress) * rowMs;
     const reachesRow = remaining >= timeToNextRow - TIME_TOLERANCE_MS;
     const step = reachesRow ? timeToNextRow : remaining;
@@ -205,7 +213,7 @@ export function advance(
       current = { ...current, lockElapsed: current.lockElapsed + step };
     }
     if (reachesRow) {
-      const score = current.score + (softDropping ? SOFT_DROP_POINTS : 0);
+      const score = current.score + (accelerated ? SOFT_DROP_POINTS : 0);
       current = trackLowestRow(
         { ...current, score, fallProgress: 0, rotationKick: null },
         oneRowDown(current.piece!),
@@ -336,6 +344,7 @@ function spawn(state: GameState, type: PieceType): GameState {
   return {
     ...state,
     piece,
+    pieceCount: state.pieceCount + 1,
     fallProgress: 0,
     lockElapsed: 0,
     lockResets: 0,

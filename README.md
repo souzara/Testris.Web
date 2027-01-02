@@ -29,9 +29,10 @@ O comando abre o próprio servidor, na porta 4317. Ele não faz parte do `npm te
 ## Estrutura
 
 - `src/rules`: regras do jogo. Não depende do desenho, do Canvas nem da página.
-- `src/input`: teclado, repetição de tecla e avanço do tempo. Também não depende da página.
-- `src/render`: desenho no Canvas.
-- `src/main.ts`: liga as regras, o teclado e o desenho à página.
+- `src/input`: teclado, gestos do toque, repetição de tecla e avanço do tempo. Também não depende da página.
+- `src/records`: lista de recordes e sua gravação no navegador.
+- `src/render`: desenho no Canvas e cálculo do tamanho dos blocos.
+- `src/main.ts`: liga as regras, o teclado, o toque, os recordes e o desenho à página.
 - `e2e`: testes de navegador.
 
 ## Publicação

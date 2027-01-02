@@ -93,6 +93,8 @@ test('nenhuma tecla do jogo rola a página, em qualquer estado', async ({ page }
   await page.setViewportSize({ width: 300, height: 300 });
   await openGame(page);
   await page.evaluate(() => {
+    // A página se ajusta à tela e não rola sozinha: a altura extra dá o que rolar.
+    document.body.style.height = '1000px';
     window.scrollTo(0, 100);
     // Registrado depois do jogo: vê se ele já bloqueou a ação do navegador.
     window.addEventListener('keydown', (event) => {

@@ -190,3 +190,103 @@ describe('ciclo da partida', () => {
     expect(controller.game.board[31][9]).toBe('T');
   });
 });
+
+describe('ações do toque', () => {
+  test('mover informa se a peça se moveu, e consultar não altera o estado', () => {
+    const controller = started();
+    for (const expected of [2, 1, 0]) {
+      expect(controller.canMove('left')).toBe(true);
+      expect(controller.move('left')).toBe(true);
+      expect(column(controller)).toBe(expected);
+    }
+    const before = controller.game;
+    expect(controller.canMove('left')).toBe(false);
+    expect(controller.move('left')).toBe(false);
+    expect(controller.game).toBe(before);
+  });
+
+  test('a aceleração do toque e a da tecla são independentes', () => {
+    const controller = started();
+    const fallen = (ms: number) => {
+      const before = row(controller)!;
+      controller.advance(ms);
+      return row(controller)! - before;
+    };
+    controller.press('softDrop');
+    controller.startTouchDrop();
+    controller.stopTouchDrop();
+    expect(fallen(100)).toBe(2);
+    controller.startTouchDrop();
+    controller.release('softDrop');
+    expect(fallen(100)).toBe(2);
+    controller.stopTouchDrop();
+    expect(fallen(100)).toBe(0);
+  });
+
+  test('a aceleração do toque termina com a peça, mesmo em um só avanço', () => {
+    const touch = started();
+    touch.startTouchDrop();
+    // 19 linhas a 50 ms e 500 ms de ajuste, mais 400 ms da peça seguinte.
+    touch.advance(19 * 50 + 500 + 400);
+    expect(touch.game.pieceCount).toBe(2);
+    expect(touch.game.score).toBe(19);
+
+    const keyboard = started();
+    keyboard.press('softDrop');
+    keyboard.advance(19 * 50 + 500 + 400);
+    expect(keyboard.game.score).toBe(19 + 8);
+  });
+
+  test('pausar encerra a aceleração do toque', () => {
+    const controller = started();
+    controller.startTouchDrop();
+    controller.pause();
+    controller.press('togglePause');
+    controller.advance(400);
+    expect(controller.game.score).toBe(0);
+  });
+});
+
+describe('fim de jogo', () => {
+  function withEnding() {
+    const ended: GameState[] = [];
+    const controller = new GameController(randomT, createGame(), (game) => ended.push(game));
+    controller.press('start');
+    const lose = () => {
+      while (controller.game.status === 'playing') {
+        controller.press('hardDrop');
+      }
+    };
+    return { controller, ended, lose };
+  }
+
+  test('é avisado uma única vez por partida, antes de a seguinte começar', () => {
+    const { controller, ended, lose } = withEnding();
+    lose();
+    const first = controller.game;
+    controller.press('start');
+    expect(ended).toEqual([first]);
+    expect(first.score).toBeGreaterThan(0);
+    lose();
+    controller.press('hardDrop');
+    controller.advance(1000);
+    expect(ended).toHaveLength(2);
+  });
+
+  test('não é avisado ao pausar nem ao reiniciar', () => {
+    const { controller, ended } = withEnding();
+    controller.press('hardDrop');
+    controller.press('togglePause');
+    controller.press('restart');
+    expect(ended).toEqual([]);
+  });
+
+  test('volta para a tela inicial só a partir do fim de jogo', () => {
+    const { controller, lose } = withEnding();
+    controller.showStart();
+    expect(controller.game.status).toBe('playing');
+    lose();
+    controller.showStart();
+    expect(controller.game).toEqual(createGame());
+  });
+});

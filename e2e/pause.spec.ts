@@ -57,13 +57,14 @@ test('o tempo de ajuste restante é preservado na pausa', async ({ page }) => {
   expect(await blocks(page)).toEqual([...spawned('I'), ...squareAt(4, 18)]);
 });
 
-test('o painel de pausa indica como continuar, como reiniciar e os controles', async ({ page }) => {
+test('o painel de pausa tem os botões de continuar e reiniciar e os controles', async ({ page }) => {
   await startGame(page);
   await page.keyboard.press('Escape');
   const panel = paused(page);
   await expect(panel.getByRole('heading', { name: 'Jogo pausado' })).toBeVisible();
-  await expect(panel.getByText('P ou Esc para continuar')).toBeVisible();
-  await expect(panel.getByText('R para reiniciar')).toBeVisible();
+  await expect(panel.getByRole('button')).toHaveText(['Continuar', 'Reiniciar']);
+  await expect(panel.getByRole('row', { name: /^Pausar e continuar\s*P ou Esc$/ })).toBeVisible();
+  await expect(panel.getByRole('row', { name: /^Reiniciar \(na pausa\)\s*R$/ })).toBeVisible();
   await expect(panel.getByRole('table', { name: 'Controles' })).toBeVisible();
 });
 

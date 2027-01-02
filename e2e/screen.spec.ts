@@ -1,6 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import {
   blocks,
+  blockSize,
   expectPlay,
   FIRST_FOUR_LINES,
   FOUR_LINES_BAGS,
@@ -71,8 +72,10 @@ test('tudo cabe sem rolagem em 1280 × 600, com o tabuleiro no centro e o placar
         if (!inside(element, screen)) found.push(`fora da tela: ${name}`);
         if (element.scrollWidth > element.clientWidth) found.push(`texto cortado: ${name}`);
       }
-      const panel = document.querySelector('.panel:not([hidden])');
+      const panel = document.querySelector('#panel-ready:not([hidden]), .panel:not([hidden])');
       for (const element of panel?.querySelectorAll('*') ?? []) {
+        // A página tem as tabelas de gestos e de teclas, e mostra só uma delas.
+        if (!element.checkVisibility()) continue;
         if (!inside(element, panel!.getBoundingClientRect())) {
           found.push(`fora do painel: ${element.textContent}`);
         }
@@ -127,19 +130,24 @@ test('as peças têm as cores definidas, contraste de 3:1 e contorno entre os bl
   const measured: string[] = [];
   await startGame(page, PIECES);
   const background = await pixel(page, 0, 0);
+  const size = await blockSize(page);
+  const middle = Math.floor(size / 2);
+  // Dentro do contorno da peça fantasma, a partir de cada lado do bloco.
+  const near = Math.floor(size / 9);
+  const far = size - 1 - near;
 
   for (const piece of PIECES) {
     // A linha 0 tem a base da peça que acabou de nascer.
     const [column] = (await blocks(page))[0].split(',').map(Number);
-    const color = await pixel(page, column * 27 + 13, 13);
+    const color = await pixel(page, column * size + middle, middle);
     const ratio = contrast(color, background);
     measured.push(`${piece}: rgb(${color.join(', ')}) ${ratio.toFixed(2)}:1`);
 
     expect(ratio, piece).toBeGreaterThanOrEqual(3);
     expect(hue(color), piece).toBeGreaterThanOrEqual(hues[piece][0]);
     expect(hue(color), piece).toBeLessThanOrEqual(hues[piece][1]);
-    for (const x of [column * 27, column * 27 + 26, column * 27 + 27]) {
-      const edge = await pixel(page, x, 13);
+    for (const x of [column * size, column * size + size - 1, (column + 1) * size]) {
+      const edge = await pixel(page, x, middle);
       expect(contrast(color, edge), `contorno da ${piece}`).toBeGreaterThanOrEqual(3);
     }
 
@@ -147,11 +155,11 @@ test('as peças têm as cores definidas, contraste de 3:1 e contorno entre os bl
     const shadow = await ghost(page);
     expect(shadow, piece).toHaveLength(4);
     for (const cell of shadow) {
-      const [left, top] = cell.split(',').map((value) => Number(value) * 27);
-      for (const [x, y] of [[3, 13], [23, 13], [13, 3], [13, 23]]) {
+      const [left, top] = cell.split(',').map((value) => Number(value) * size);
+      for (const [x, y] of [[near, middle], [far, middle], [middle, near], [middle, far]]) {
         expect(await pixel(page, left + x, top + y), `fantasma da ${piece}`).toEqual(color);
       }
-      expect(await pixel(page, left + 13, top + 13), `centro da ${piece}`).toEqual(background);
+      expect(await pixel(page, left + middle, top + middle), `centro da ${piece}`).toEqual(background);
     }
     await page.keyboard.press('Space');
   }
@@ -211,9 +219,10 @@ test('os textos têm contraste de 4,5:1, mesmo no painel sobre qualquer peça', 
   // O pior fundo possível de um painel é uma peça clara: usa as cores lidas do Canvas.
   await startGame(page, ...FOUR_LINES_BAGS);
   const colors: Rgb[] = [await pixel(page, 0, 0)];
+  const size = await blockSize(page);
   for (const moves of FOUR_LINES_SETUP) {
     const [column] = (await blocks(page))[0].split(',').map(Number);
-    colors.push(await pixel(page, column * 27 + 13, 13));
+    colors.push(await pixel(page, Math.floor((column + 0.5) * size), Math.floor(size / 2)));
     await play(page, moves);
   }
   expect(new Set(colors.map(String)).size).toBe(1 + PIECES.length);

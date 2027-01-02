@@ -9,81 +9,37 @@
   display: none !important;
 }
 
+:root {
+  --screen-height: 100vh;
+  overscroll-behavior: none;
+}
+
+/* Área realmente visível no celular, sem as barras do navegador. */
+@supports (height: 100dvh) {
+  :root {
+    --screen-height: 100dvh;
+  }
+}
+
+/* Zoom, rolagem e seleção bloqueados só com a partida em andamento. */
+:root[data-playing] {
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+:root[data-playing],
+:root[data-playing] * {
+  touch-action: none;
+}
+
 body {
   margin: 0;
-  min-height: 100vh;
-  display: grid;
-  align-items: center;
   background: #0b1120;
   color: #e5e7eb;
   font-family: system-ui, sans-serif;
   font-size: 14px;
   line-height: 1.4;
-}
-
-.layout {
-  display: grid;
-  grid-template-columns: 1fr auto 1fr;
-  gap: 24px;
-}
-
-.playfield {
-  grid-column: 2;
-  position: relative;
-  outline: 2px solid #64748b;
-}
-
-canvas {
-  display: block;
-}
-
-/* Largura e linhas fixas: nada muda de lugar quando textos ou peças aparecem. */
-.side {
-  display: flex;
-  flex-direction: column;
-  gap: 24px;
-  width: 200px;
-}
-
-.side-left {
-  justify-self: end;
-}
-
-.side-title {
-  margin-bottom: 8px;
-  font-size: 16px;
-  font-weight: normal;
-}
-
-.side-line {
-  min-height: 1.4em;
-  font-size: 16px;
-  white-space: nowrap;
-}
-
-.miniatures {
-  outline: 2px solid #64748b;
-}
-
-.miniatures + .side-line {
-  margin-top: 8px;
-}
-
-.play-name {
-  font-weight: bold;
-}
-
-.panel {
-  position: absolute;
-  inset: 0;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 12px;
-  padding: 12px;
-  background: rgb(15 23 42 / 88%);
-  text-align: center;
 }
 
 h1,
@@ -102,23 +58,190 @@ h2 {
   font-size: 26px;
 }
 
-.hint {
+canvas {
+  display: block;
+}
+
+/* Partida no computador e no tablet: três colunas, com os painéis junto do tabuleiro. */
+.layout {
+  --board-width: min(400px, (var(--screen-height) - 36px) / 2, 100vw - 480px);
+  display: grid;
+  grid-template-columns: 200px var(--board-width) 200px;
+  justify-content: center;
+  align-content: safe center;
+  gap: 24px;
+  min-height: var(--screen-height);
+}
+
+.layout[data-hidden] {
+  visibility: hidden;
+}
+
+.board-area {
+  position: relative;
+  height: calc(2 * var(--board-width));
+}
+
+.playfield {
+  position: absolute;
+  outline: 2px solid #64748b;
+}
+
+/* Largura e linhas fixas: nada muda de lugar quando textos ou peças aparecem. */
+.side {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+}
+
+.side-title {
+  margin-bottom: 8px;
+  font-size: 16px;
+  font-weight: normal;
+}
+
+.side-line {
+  min-height: 1.4em;
+  font-size: 16px;
+  white-space: nowrap;
+}
+
+.miniatures {
+  width: 100px;
+  outline: 2px solid #64748b;
+}
+
+#held {
+  height: 52px;
+}
+
+#queue {
+  height: 260px;
+}
+
+.miniatures + .side-line {
+  margin-top: 8px;
+}
+
+.play-name {
+  font-weight: bold;
+}
+
+.side-info {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+}
+
+.stats {
+  display: grid;
+  gap: 12px;
+}
+
+.stats dt {
   font-size: 16px;
 }
 
-.controls {
+.stats dd {
+  font-size: 26px;
+  font-weight: bold;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Título curto da fila, só na coluna estreita do celular. */
+.narrow-only {
+  display: none;
+}
+
+/* Pausa e fim de jogo, sobre o tabuleiro. Rolam por dentro se ele for pequeno demais. */
+.panel {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: safe center;
+  gap: 14px;
+  padding: 12px;
+  overflow-y: auto;
+  background: rgb(15 23 42 / 88%);
+  text-align: center;
+}
+
+.panel > *,
+.start > * {
+  flex: none;
+}
+
+.panel-controls {
+  width: 100%;
+}
+
+/* Longe de "Continuar", porque um toque errado perde a partida. */
+.restart {
+  margin-top: 10px;
+}
+
+.record-notice {
+  width: 100%;
+  padding: 8px;
+  border: 1px solid #22d3ee;
+  border-radius: 6px;
+  background: #0f172a;
+  font-size: 16px;
+}
+
+.record-notice strong {
+  display: block;
+}
+
+.record-notice[data-first] {
+  border: 3px double #facc15;
+  font-size: 14px;
+}
+
+.record-notice[data-first] strong {
+  color: #facc15;
+  font-size: 20px;
+}
+
+/* Tela inicial, na tela toda. */
+.start {
+  position: fixed;
+  inset: 0;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: safe center;
+  gap: 24px;
+  padding: 12px;
+  overflow-y: auto;
+  text-align: center;
+}
+
+.start-columns {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 48px;
+  width: min(100%, 860px);
+}
+
+table {
   width: 100%;
   border-collapse: collapse;
   font-size: 13px;
 }
 
-.controls caption {
+caption {
   padding-bottom: 4px;
+  font-size: 14px;
   font-weight: bold;
 }
 
-.controls th,
-.controls td {
+th,
+td {
   padding: 5px 0;
   border-top: 1px solid #475569;
 }
@@ -131,7 +254,51 @@ h2 {
 .controls td {
   padding-left: 8px;
   text-align: right;
+}
+
+.controls-keys td {
   white-space: nowrap;
+}
+
+.controls-touch {
+  display: none;
+}
+
+@media (pointer: coarse) {
+  .controls-touch {
+    display: table;
+  }
+
+  .controls-keys {
+    display: none;
+  }
+}
+
+.records th,
+.records td {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.records th:first-child,
+.records td:first-child {
+  text-align: left;
+  white-space: nowrap;
+}
+
+.records thead th {
+  border-top: 0;
+  font-weight: normal;
+}
+
+.records tbody tr:first-child td {
+  color: #facc15;
+  font-weight: bold;
+}
+
+.records-empty {
+  padding: 16px 0;
+  border-top: 1px solid #475569;
 }
 
 kbd {
@@ -143,6 +310,7 @@ kbd {
 }
 
 button {
+  min-height: 44px;
   padding: 10px 24px;
   border: 0;
   border-radius: 6px;
@@ -159,17 +327,184 @@ button:focus-visible {
   outline-offset: 3px;
 }
 
-.stats {
-  display: grid;
-  gap: 12px;
+.play-button {
+  padding: 10px 40px;
+  font-size: 18px;
 }
 
-.stats dt {
+.secondary,
+.pause {
+  border: 1px solid #94a3b8;
+  background: rgb(15 23 42 / 60%);
+  color: #e5e7eb;
+  font-weight: normal;
+}
+
+.pause {
+  position: absolute;
+  top: 0;
+  right: 0;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+}
+
+.pause:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+/* Pedido para voltar o celular em pé, acima de tudo. */
+.rotate {
+  position: fixed;
+  inset: 0;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 16px;
+  background: #0b1120;
+  text-align: center;
+}
+
+.rotate p {
   font-size: 16px;
 }
 
-.stats dd {
-  font-size: 26px;
-  font-weight: bold;
-  font-variant-numeric: tabular-nums;
+/* Tela estreita, como a do celular em pé: faixa superior e uma coluna ao lado do tabuleiro. */
+@media (max-width: 719.98px) {
+  .layout {
+    grid-template-columns: 100px minmax(0, 1fr) 90px;
+    grid-template-rows: auto minmax(0, 1fr);
+    align-content: stretch;
+    justify-content: stretch;
+    gap: 10px;
+    height: var(--screen-height);
+    min-height: 0;
+    padding: 8px 10px;
+  }
+
+  .side {
+    display: contents;
+  }
+
+  .hold-area {
+    grid-area: 1 / 1;
+  }
+
+  /* Ocupa também a coluna do ícone de pausa, sem passar por baixo dele. */
+  .plays {
+    grid-area: 1 / 2 / auto / 4;
+    padding: 24px 50px 0 0;
+  }
+
+  .pause {
+    position: static;
+    grid-area: 1 / 3;
+    justify-self: end;
+  }
+
+  .board-area {
+    grid-area: 2 / 1 / auto / 3;
+    height: auto;
+  }
+
+  .side-info {
+    grid-area: 2 / 3;
+    gap: 12px;
+  }
+
+  .wide-only {
+    display: none;
+  }
+
+  .narrow-only {
+    display: inline;
+  }
+
+  .side-title {
+    margin-bottom: 4px;
+    font-size: 13px;
+    line-height: 20px;
+  }
+
+  .side-line {
+    font-size: 14px;
+  }
+
+  .miniatures + .side-line {
+    min-height: 18px;
+    margin-top: 4px;
+    font-size: 13px;
+    line-height: 18px;
+  }
+
+  #queue {
+    width: 90px;
+    height: 210px;
+  }
+
+  .stats {
+    gap: 8px;
+  }
+
+  .stats dt {
+    font-size: 13px;
+  }
+
+  .stats dd {
+    font-size: 18px;
+    line-height: 24px;
+  }
+
+  .panel {
+    gap: 12px;
+    padding: 10px;
+  }
+
+  .panel .stats {
+    width: 100%;
+    gap: 4px;
+  }
+
+  .panel .stats > div {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+  }
+
+  .panel .stats dd {
+    font-size: 20px;
+  }
+
+  .record-notice[data-first] strong {
+    font-size: 18px;
+  }
+
+  .start {
+    gap: 14px;
+  }
+
+  .start-columns {
+    grid-template-columns: 1fr;
+    gap: 14px;
+  }
+
+  th,
+  td {
+    padding: 1px 0;
+    line-height: 19px;
+  }
+
+  .panel table {
+    font-size: 12px;
+  }
+
+  .panel td {
+    line-height: 17px;
+  }
 }

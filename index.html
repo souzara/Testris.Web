@@ -8,63 +8,118 @@
     <link rel="stylesheet" href="/src/style.css" />
   </head>
   <body>
+    <section id="panel-ready" class="start" aria-labelledby="title-ready">
+      <h1 id="title-ready">Testris</h1>
+      <button type="button" class="play-button" data-action="start">Jogar</button>
+      <div class="start-columns">
+        <div>
+          <table class="records">
+            <caption>Recordes</caption>
+            <thead id="records-head">
+              <tr>
+                <th scope="col">Lugar</th>
+                <th scope="col">Pontos</th>
+                <th scope="col">Nível</th>
+                <th scope="col">Linhas</th>
+                <th scope="col">Data</th>
+              </tr>
+            </thead>
+            <tbody id="records"></tbody>
+          </table>
+          <p id="records-empty" class="records-empty">
+            Nenhum recorde ainda.<br />Suas dez melhores partidas aparecem aqui.
+          </p>
+        </div>
+        <div data-controls></div>
+      </div>
+    </section>
+
     <main class="layout">
       <aside class="side side-left" aria-label="Peça guardada e última jogada">
-        <div>
+        <div id="hold-area" class="hold-area">
           <h2 class="side-title">Peça guardada</h2>
           <canvas id="held" class="miniatures" width="100" height="52" role="img" aria-label="Miniatura da peça guardada"></canvas>
           <p id="held-state" class="side-line"></p>
         </div>
-        <div>
+        <div class="plays">
           <p id="play-name" class="side-line play-name"></p>
           <p id="play-bonus" class="side-line"></p>
           <p id="combo" class="side-line"></p>
         </div>
       </aside>
 
-      <div class="playfield">
-        <canvas id="game" width="270" height="540" role="img" aria-label="Tabuleiro do jogo"></canvas>
+      <!-- O tamanho da área vem só do CSS. O do Canvas é calculado a partir dele. -->
+      <div id="board-area" class="board-area">
+        <div id="playfield" class="playfield">
+          <canvas id="game" width="270" height="540" role="img" aria-label="Tabuleiro do jogo"></canvas>
 
-        <section id="panel-ready" class="panel" aria-labelledby="title-ready">
-          <h1 id="title-ready">Testris</h1>
-          <div data-controls></div>
-          <button type="button" data-start>Jogar</button>
-        </section>
+          <section id="panel-paused" class="panel" aria-labelledby="title-paused" hidden>
+            <h2 id="title-paused">Jogo pausado</h2>
+            <button type="button" data-action="resume">Continuar</button>
+            <div class="panel-controls" data-controls></div>
+            <button type="button" class="secondary restart" data-action="restart">Reiniciar</button>
+          </section>
 
-        <section id="panel-paused" class="panel" aria-labelledby="title-paused" hidden>
-          <h2 id="title-paused">Jogo pausado</h2>
-          <p class="hint"><kbd>P</kbd> ou <kbd>Esc</kbd> para continuar</p>
-          <p class="hint"><kbd>R</kbd> para reiniciar</p>
-          <div data-controls></div>
-        </section>
+          <section id="panel-game-over" class="panel" aria-labelledby="title-game-over" hidden>
+            <h2 id="title-game-over">Fim de jogo</h2>
+            <p id="record-notice" class="record-notice" hidden>
+              <strong id="record-title"></strong>
+              <span id="record-detail"></span>
+            </p>
+            <dl class="stats">
+              <div><dt>Pontos</dt><dd data-stat="score">0</dd></div>
+              <div><dt>Nível</dt><dd data-stat="level">1</dd></div>
+              <div><dt>Linhas</dt><dd data-stat="lines">0</dd></div>
+            </dl>
+            <button type="button" data-action="start">Jogar de novo</button>
+            <button type="button" class="secondary" data-action="showStart">Ver recordes</button>
+          </section>
+        </div>
+      </div>
 
-        <section id="panel-game-over" class="panel" aria-labelledby="title-game-over" hidden>
-          <h2 id="title-game-over">Fim de jogo</h2>
-          <dl class="stats">
+      <aside class="side side-right" aria-label="Próximas peças e placar">
+        <button type="button" id="pause" class="pause" data-action="pause" aria-label="Pausar" disabled>
+          <svg width="18" height="18" viewBox="0 0 18 18" fill="currentColor" aria-hidden="true">
+            <path d="M3 2h4v14H3zM11 2h4v14h-4z" />
+          </svg>
+        </button>
+        <div class="side-info">
+          <div>
+            <h2 class="side-title"><span class="wide-only">Próximas peças</span><span class="narrow-only">Próximas</span></h2>
+            <canvas id="queue" class="miniatures" width="100" height="260" role="img" aria-label="Miniaturas das próximas peças"></canvas>
+          </div>
+          <dl id="scoreboard" class="stats">
             <div><dt>Pontos</dt><dd data-stat="score">0</dd></div>
             <div><dt>Nível</dt><dd data-stat="level">1</dd></div>
             <div><dt>Linhas</dt><dd data-stat="lines">0</dd></div>
           </dl>
-          <button type="button" data-start>Jogar de novo</button>
-        </section>
-      </div>
-
-      <aside class="side" aria-label="Próximas peças e placar">
-        <div>
-          <h2 class="side-title">Próximas peças</h2>
-          <canvas id="queue" class="miniatures" width="100" height="260" role="img" aria-label="Miniaturas das próximas peças"></canvas>
         </div>
-        <dl id="scoreboard" class="stats">
-          <div><dt>Pontos</dt><dd data-stat="score">0</dd></div>
-          <div><dt>Nível</dt><dd data-stat="level">1</dd></div>
-          <div><dt>Linhas</dt><dd data-stat="lines">0</dd></div>
-        </dl>
       </aside>
     </main>
 
-    <!-- Tabela única de controles, copiada para os painéis de início e de pausa. -->
+    <section id="rotate" class="rotate" role="alert" hidden>
+      <svg width="72" height="72" viewBox="0 0 72 72" fill="none" stroke="#22d3ee" stroke-width="3" aria-hidden="true">
+        <rect x="21" y="8" width="30" height="56" rx="5" />
+        <path d="M32 57h8" />
+      </svg>
+      <h2>Volte o celular em pé</h2>
+      <p id="rotate-text"></p>
+    </section>
+
+    <!-- Tabelas de controles, copiadas para a tela inicial e a pausa. O CSS mostra só a do aparelho. -->
     <template id="controls">
-      <table class="controls">
+      <table class="controls controls-touch">
+        <caption>Gestos</caption>
+        <tbody>
+          <tr><th scope="row">Mover</th><td>Arraste para os lados</td></tr>
+          <tr><th scope="row">Girar</th><td>Toque na metade direita ou esquerda</td></tr>
+          <tr><th scope="row">Acelerar</th><td>Desça devagar e segure</td></tr>
+          <tr><th scope="row">Derrubar</th><td>Deslize rápido para baixo</td></tr>
+          <tr><th scope="row">Guardar ou trocar</th><td>Toque na peça guardada</td></tr>
+          <tr><th scope="row">Pausar</th><td>Toque no ícone de pausa</td></tr>
+        </tbody>
+      </table>
+      <table class="controls controls-keys">
         <caption>Controles</caption>
         <tbody>
           <tr><th scope="row">Mover para os lados</th><td><kbd>←</kbd> <kbd>→</kbd></td></tr>
