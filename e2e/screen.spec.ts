@@ -2,6 +2,7 @@ import { expect, test, type Page } from '@playwright/test';
 import {
   blocks,
   blockSize,
+  expectFits,
   expectPlay,
   FIRST_FOUR_LINES,
   FOUR_LINES_BAGS,
@@ -55,40 +56,10 @@ function pixel(page: Page, x: number, y: number): Promise<Rgb> {
 test('tudo cabe sem rolagem em 1280 × 600, com o tabuleiro no centro e o placar à direita', async ({
   page,
 }) => {
-  const expectFits = async () => {
-    const problems = await page.evaluate(() => {
-      const root = document.documentElement;
-      const found: string[] = [];
-      if (root.scrollWidth > innerWidth || root.scrollHeight > innerHeight) {
-        found.push('a página rola');
-      }
-      const inside = (element: Element, area: { left: number; top: number; right: number; bottom: number }) => {
-        const box = element.getBoundingClientRect();
-        return box.left >= area.left && box.top >= area.top && box.right <= area.right && box.bottom <= area.bottom;
-      };
-      const screen = { left: 0, top: 0, right: innerWidth, bottom: innerHeight };
-      for (const element of document.querySelectorAll('#game, #scoreboard dd, .side, .side *')) {
-        const name = element.id || element.className || element.tagName;
-        if (!inside(element, screen)) found.push(`fora da tela: ${name}`);
-        if (element.scrollWidth > element.clientWidth) found.push(`texto cortado: ${name}`);
-      }
-      const panel = document.querySelector('#panel-ready:not([hidden]), .panel:not([hidden])');
-      for (const element of panel?.querySelectorAll('*') ?? []) {
-        // A página tem as tabelas de gestos e de teclas, e mostra só uma delas.
-        if (!element.checkVisibility()) continue;
-        if (!inside(element, panel!.getBoundingClientRect())) {
-          found.push(`fora do painel: ${element.textContent}`);
-        }
-      }
-      return found;
-    });
-    expect(problems).toEqual([]);
-  };
-
   expect(page.viewportSize()).toEqual({ width: 1280, height: 600 });
   await openGame(page);
   await expect(ready(page)).toBeVisible();
-  await expectFits();
+  await expectFits(page);
 
   const board = (await page.locator('#game').boundingBox())!;
   const scoreboard = (await page.locator('#scoreboard').boundingBox())!;
@@ -97,7 +68,7 @@ test('tudo cabe sem rolagem em 1280 × 600, com o tabuleiro no centro e o placar
   expect(scoreboard.x).toBeGreaterThan(board.x + board.width);
 
   await page.keyboard.press('Enter');
-  await expectFits();
+  await expectFits(page);
   // Textos mais longos juntos, difíceis de obter jogando. Com o relógio parado, eles ficam.
   await page.keyboard.press('c');
   await page.evaluate(() => {
@@ -105,14 +76,14 @@ test('tudo cabe sem rolagem em 1280 × 600, com o tabuleiro no centro e o placar
     document.querySelector('#play-bonus')!.textContent = 'Sequência difícil';
     document.querySelector('#combo')!.textContent = 'Combo 12';
   });
-  await expectFits();
+  await expectFits(page);
   await expectPlay(page, 'T-Spin mini simples', 'Sequência difícil', 'Combo 12');
   await page.keyboard.press('p');
   await expect(paused(page)).toBeVisible();
-  await expectFits();
+  await expectFits(page);
   await page.keyboard.press('p');
   await loseGame(page);
-  await expectFits();
+  await expectFits(page);
 });
 
 test('as peças têm as cores definidas, contraste de 3:1 e contorno entre os blocos', async ({

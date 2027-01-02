@@ -273,6 +273,37 @@ export async function expectStats(
   await expect(page.locator(`${container} dd`)).toHaveText([score, level, lines].map(String));
 }
 
+/** Confere que a página não rola e que nada da partida nem da tela aberta fica cortado. */
+export async function expectFits(page: Page): Promise<void> {
+  const problems = await page.evaluate(() => {
+    const root = document.documentElement;
+    const found: string[] = [];
+    if (root.scrollWidth > innerWidth || root.scrollHeight > innerHeight) {
+      found.push('a página rola');
+    }
+    const inside = (element: Element, area: { left: number; top: number; right: number; bottom: number }) => {
+      const box = element.getBoundingClientRect();
+      return box.left >= area.left && box.top >= area.top && box.right <= area.right && box.bottom <= area.bottom;
+    };
+    const screen = { left: 0, top: 0, right: innerWidth, bottom: innerHeight };
+    for (const element of document.querySelectorAll('#game, #scoreboard dd, .side, .side *')) {
+      const name = element.id || element.className || element.tagName;
+      if (!inside(element, screen)) found.push(`fora da tela: ${name}`);
+      if (element.scrollWidth > element.clientWidth) found.push(`texto cortado: ${name}`);
+    }
+    const panel = document.querySelector('#panel-ready:not([hidden]), .panel:not([hidden])');
+    for (const element of panel?.querySelectorAll('*') ?? []) {
+      // A página tem as tabelas de gestos e de teclas, e mostra só uma delas.
+      if (!element.checkVisibility()) continue;
+      if (!inside(element, panel!.getBoundingClientRect())) {
+        found.push(`fora do painel: ${element.textContent}`);
+      }
+    }
+    return found;
+  });
+  expect(problems).toEqual([]);
+}
+
 /** Simula a saída para outra janela, que o navegador sem janela não reproduz. */
 export function leaveWindow(page: Page): Promise<void> {
   return page.evaluate(() => void window.dispatchEvent(new Event('blur')));
