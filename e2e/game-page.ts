@@ -146,6 +146,11 @@ export function ghost(page: Page): Promise<string[]> {
   return readCells(page, 'ghost');
 }
 
+/** Lado de um bloco do tabuleiro, em pixels do Canvas. */
+export function blockSize(page: Page): Promise<number> {
+  return page.locator('#game').evaluate((canvas) => (canvas as HTMLCanvasElement).width / 10);
+}
+
 /**
  * O canto do Canvas tem sempre a cor do fundo, porque o contorno dos blocos também a usa e o da
  * peça fantasma é recuado.
@@ -157,11 +162,13 @@ function readCells(page: Page, wanted: 'block' | 'ghost'): Promise<string[]> {
     const colorAt = (x: number, y: number) => context.getImageData(x, y, 1, 1).data.join();
     const background = colorAt(0, 0);
     const size = canvas.width / 10;
+    // Cai no contorno da peça fantasma, que é proporcional ao bloco.
+    const inset = Math.floor(size / 9);
     const found: string[] = [];
     for (let row = 0; row < canvas.height / size; row++) {
       for (let column = 0; column < 10; column++) {
         const filled = colorAt((column + 0.5) * size, (row + 0.5) * size) !== background;
-        const outlined = colorAt(column * size + 3, row * size + 3) !== background;
+        const outlined = colorAt(column * size + inset, row * size + inset) !== background;
         if (kind === 'block' ? filled : outlined && !filled) {
           found.push(`${column},${row}`);
         }
@@ -191,13 +198,15 @@ export async function miniatures(
   page: Page,
   panel: '#queue' | '#held',
 ): Promise<{ piece: string; color: string }[]> {
-  const found = await page.locator(panel).evaluate((element) => {
+  const found = await page.locator(panel).evaluate((element, slotCount) => {
     const canvas = element as HTMLCanvasElement;
     const context = canvas.getContext('2d')!;
     const colorAt = (x: number, y: number) => context.getImageData(x, y, 1, 1).data.join();
     const background = colorAt(0, 0);
-    const slotHeight = 52;
-    const size = 18;
+    const slotHeight = canvas.height / slotCount;
+    // Mesmas proporções do desenho: 18 px no espaço de 100 × 52.
+    const size = Math.floor(Math.min(canvas.width / 5, slotHeight / 2.8));
+    const outline = Math.max(1, Math.round((size * 2) / 27));
     const slots: { shape: string; color: string }[] = [];
     for (let top = 0; top < canvas.height; top += slotHeight) {
       const xs: number[] = [];
@@ -211,10 +220,10 @@ export async function miniatures(
         }
       }
       if (!xs.length) continue;
-      // Cada bloco tem 2 px de contorno na cor do fundo.
-      const [left, upper] = [Math.min(...xs) - 2, Math.min(...ys) - 2];
-      const columns = Math.round((Math.max(...xs) + 3 - left) / size);
-      const rows = Math.round((Math.max(...ys) + 3 - upper) / size);
+      // Cada bloco tem um contorno na cor do fundo.
+      const [left, upper] = [Math.min(...xs) - outline, Math.min(...ys) - outline];
+      const columns = Math.round((Math.max(...xs) + 1 + outline - left) / size);
+      const rows = Math.round((Math.max(...ys) + 1 + outline - upper) / size);
       let color = '';
       const shape = Array.from({ length: rows }, (_, row) =>
         Array.from({ length: columns }, (_, column) => {
@@ -227,7 +236,7 @@ export async function miniatures(
       slots.push({ shape, color });
     }
     return slots;
-  });
+  }, panel === '#queue' ? 5 : 1);
   return found.map(({ shape, color }) => ({ piece: MINIATURES[shape] ?? shape, color }));
 }
 
@@ -262,6 +271,37 @@ export async function expectStats(
   container = '#scoreboard',
 ): Promise<void> {
   await expect(page.locator(`${container} dd`)).toHaveText([score, level, lines].map(String));
+}
+
+/** Confere que a página não rola e que nada da partida nem da tela aberta fica cortado. */
+export async function expectFits(page: Page): Promise<void> {
+  const problems = await page.evaluate(() => {
+    const root = document.documentElement;
+    const found: string[] = [];
+    if (root.scrollWidth > innerWidth || root.scrollHeight > innerHeight) {
+      found.push('a página rola');
+    }
+    const inside = (element: Element, area: { left: number; top: number; right: number; bottom: number }) => {
+      const box = element.getBoundingClientRect();
+      return box.left >= area.left && box.top >= area.top && box.right <= area.right && box.bottom <= area.bottom;
+    };
+    const screen = { left: 0, top: 0, right: innerWidth, bottom: innerHeight };
+    for (const element of document.querySelectorAll('#game, #scoreboard dd, .side, .side *')) {
+      const name = element.id || element.className || element.tagName;
+      if (!inside(element, screen)) found.push(`fora da tela: ${name}`);
+      if (element.scrollWidth > element.clientWidth) found.push(`texto cortado: ${name}`);
+    }
+    const panel = document.querySelector('#panel-ready:not([hidden]), .panel:not([hidden])');
+    for (const element of panel?.querySelectorAll('*') ?? []) {
+      // A página tem as tabelas de gestos e de teclas, e mostra só uma delas.
+      if (!element.checkVisibility()) continue;
+      if (!inside(element, panel!.getBoundingClientRect())) {
+        found.push(`fora do painel: ${element.textContent}`);
+      }
+    }
+    return found;
+  });
+  expect(problems).toEqual([]);
 }
 
 /** Simula a saída para outra janela, que o navegador sem janela não reproduz. */

@@ -10,20 +10,25 @@ import {
   rotatePiece,
   startGame,
   type GameState,
+  type MoveDirection,
 } from '../rules/game';
 import type { Random } from '../rules/pieces';
 import type { KeyAction } from './keyboard';
 import { LateralRepeat } from './repeat';
 
-/** Junta as teclas presas, o tempo decorrido e as regras. */
+/** Junta as teclas presas, as ações do toque, o tempo decorrido e as regras. */
 export class GameController {
   private state: GameState;
   private readonly repeat = new LateralRepeat();
   private softDropping = false;
+  /** Número da peça acelerada pelo toque. A aceleração não passa para a seguinte. */
+  private touchDropPiece: number | undefined;
 
   constructor(
     private readonly random: Random,
     initial: GameState = createGame(),
+    /** Chamado uma única vez por partida, quando ela chega ao fim de jogo. */
+    private readonly onGameOver?: (game: GameState) => void,
   ) {
     this.state = initial;
   }
@@ -86,12 +91,43 @@ export class GameController {
     this.update(pauseGame(this.state));
   }
 
+  /** Volta do fim de jogo para a tela inicial. */
+  showStart(): void {
+    if (this.state.status === 'gameOver') {
+      this.update(createGame());
+    }
+  }
+
+  /** Move uma coluna, sem a repetição lateral do teclado, e informa se a peça se moveu. */
+  move(direction: MoveDirection): boolean {
+    const moved = movePiece(this.state, direction);
+    if (moved === this.state) {
+      return false;
+    }
+    this.adjust(moved);
+    return true;
+  }
+
+  canMove(direction: MoveDirection): boolean {
+    return movePiece(this.state, direction) !== this.state;
+  }
+
+  startTouchDrop(): void {
+    if (this.state.status === 'playing') {
+      this.touchDropPiece = this.state.pieceCount;
+    }
+  }
+
+  stopTouchDrop(): void {
+    this.touchDropPiece = undefined;
+  }
+
   /** Avança o tempo, com cada movimento repetido no seu instante exato dentro do intervalo. */
   advance(elapsedMs: number): void {
     let remaining = elapsedMs;
     while (remaining > 0 && this.state.status === 'playing') {
       const step = Math.min(remaining, this.repeat.timeToNextMs);
-      this.update(advance(this.state, step, this.softDropping, this.random));
+      this.update(this.fall(step));
       const direction = this.repeat.elapse(step);
       if (direction) {
         this.adjust(movePiece(this.state, direction));
@@ -100,17 +136,29 @@ export class GameController {
     }
   }
 
+  /** Com ↓ pressionada, a aceleração vale para qualquer peça. Pelo toque, só para a dele. */
+  private fall(elapsedMs: number): GameState {
+    return this.softDropping || this.touchDropPiece === undefined
+      ? advance(this.state, elapsedMs, this.softDropping, this.random)
+      : advance(this.state, elapsedMs, true, this.random, this.touchDropPiece);
+  }
+
   /** Um ajuste pode apoiar uma peça com o tempo já vencido, que então se fixa na hora. */
   private adjust(next: GameState): void {
     this.update(advance(next, 0, false, this.random));
   }
 
   private update(next: GameState): void {
+    const ended = next.status === 'gameOver' && this.state.status !== 'gameOver';
     this.state = next;
     // Fora da partida, nenhuma tecla fica presa: para agir de novo, precisa de um novo toque.
     if (next.status !== 'playing') {
       this.repeat.clear();
       this.softDropping = false;
+      this.touchDropPiece = undefined;
+    }
+    if (ended) {
+      this.onGameOver?.(next);
     }
   }
 }

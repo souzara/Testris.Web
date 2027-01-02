@@ -667,3 +667,29 @@ describe('tempo do nome da jogada', () => {
     expect(visiblePlay(run(over, 5000))).toBe(first.lastPlay);
   });
 });
+
+describe('identificação da peça em jogo', () => {
+  test('o número muda na fixação e na troca, e não ao mover, girar ou pausar', () => {
+    expect(createGame().pieceCount).toBe(0);
+    let state = startGame(createGame(), randomO);
+    expect(state.pieceCount).toBe(1);
+    state = resumeGame(pauseGame(rotatePiece(movePiece(state, 'left'), 'right')));
+    expect(state.pieceCount).toBe(1);
+    state = holdPiece(state, randomO);
+    expect(state.pieceCount).toBe(2);
+    expect(holdPiece(state, randomO).pieceCount).toBe(2);
+    state = hardDrop(state, randomO);
+    expect(state.pieceCount).toBe(3);
+    expect(restartGame(pauseGame(state), randomO).pieceCount).toBe(1);
+  });
+
+  test('a aceleração presa a uma peça não vale para outra', () => {
+    const state = startGame(createGame(), randomO);
+    expect(advance(state, 100, true, randomO, state.pieceCount).score).toBe(2);
+    expect(advance(state, 100, true, randomO, state.pieceCount + 1).score).toBe(0);
+    // Um só avanço fixa a peça acelerada e já move a seguinte, na velocidade normal.
+    const next = advance(state, 19 * 50 + 500 + 400, true, randomO, state.pieceCount);
+    expect(next).toMatchObject({ pieceCount: 2, score: 19 });
+    expect(next.fallProgress).toBeCloseTo(0.4);
+  });
+});

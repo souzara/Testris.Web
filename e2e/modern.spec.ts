@@ -350,7 +350,9 @@ async function expectNewMatch(page: Page): Promise<void> {
 /** Cor do bloco na primeira linha visível do tabuleiro. */
 function boardColor(page: Page, column: number): Promise<string> {
   return page.locator('#game').evaluate((element, x) => {
-    const context = (element as HTMLCanvasElement).getContext('2d')!;
-    return context.getImageData(x * 27 + 13, 13, 1, 1).data.join();
+    const canvas = element as HTMLCanvasElement;
+    const size = canvas.width / 10;
+    const context = canvas.getContext('2d')!;
+    return context.getImageData((x + 0.5) * size, size / 2, 1, 1).data.join();
   }, column);
 }

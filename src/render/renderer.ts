@@ -1,6 +1,7 @@
-import { BOARD_WIDTH, HIDDEN_ROWS, VISIBLE_ROWS } from '../rules/board';
+import { BOARD_WIDTH, HIDDEN_ROWS } from '../rules/board';
 import { dropPosition, NEXT_COUNT, type GameState } from '../rules/game';
 import { pieceBlocks, type Piece, type PieceType } from '../rules/pieces';
+import { miniatureBlockPixels, outlinePixels } from './scale';
 
 const BACKGROUND_COLOR = '#0f172a';
 
@@ -14,18 +15,14 @@ const PIECE_COLORS: Record<PieceType, string> = {
   L: '#fb923c',
 };
 
-const OUTLINE_WIDTH = 2;
-const MINIATURE_BLOCK_SIZE = 18;
 const BLOCKED_OPACITY = 0.4;
 
 export function render(context: CanvasRenderingContext2D, game: GameState): void {
-  const { width, height } = context.canvas;
-  const blockWidth = width / BOARD_WIDTH;
-  const blockHeight = height / VISIBLE_ROWS;
+  const size = context.canvas.width / BOARD_WIDTH;
 
   const drawAt = (draw: typeof drawBlock, x: number, y: number, type: PieceType) => {
     if (y >= HIDDEN_ROWS) {
-      draw(context, x * blockWidth, (y - HIDDEN_ROWS) * blockHeight, blockWidth, blockHeight, type);
+      draw(context, x * size, (y - HIDDEN_ROWS) * size, size, type);
     }
   };
   const drawPiece = (draw: typeof drawBlock, piece: Piece) => {
@@ -86,16 +83,16 @@ function drawMiniature(
   slotTop: number,
   slotHeight: number,
 ): void {
-  const size = MINIATURE_BLOCK_SIZE;
+  const size = miniatureBlockPixels(context.canvas.width, slotHeight);
   const blocks = pieceBlocks({ type, rotation: '0', x: 0, y: 0 });
   const columns = blocks.map(([x]) => x);
   const rows = blocks.map(([, y]) => y);
   const centered = (space: number, values: number[]) =>
-    (space - (Math.min(...values) + Math.max(...values) + 1) * size) / 2;
+    Math.round((space - (Math.min(...values) + Math.max(...values) + 1) * size) / 2);
   const left = centered(context.canvas.width, columns);
-  const top = slotTop + centered(slotHeight, rows);
+  const top = Math.round(slotTop) + centered(slotHeight, rows);
   for (const [x, y] of blocks) {
-    drawBlock(context, left + x * size, top + y * size, size, size, type);
+    drawBlock(context, left + x * size, top + y * size, size, type);
   }
 }
 
@@ -104,13 +101,12 @@ function drawBlock(
   context: CanvasRenderingContext2D,
   left: number,
   top: number,
-  width: number,
-  height: number,
+  size: number,
   type: PieceType,
 ): void {
   context.fillStyle = PIECE_COLORS[type];
-  context.fillRect(left, top, width, height);
-  strokeInside(context, left, top, width, height, BACKGROUND_COLOR);
+  context.fillRect(left, top, size, size);
+  strokeInside(context, left, top, size, outlinePixels(size), BACKGROUND_COLOR);
 }
 
 /** Só o contorno, na cor da peça, recuado para manter a separação entre os blocos. */
@@ -118,34 +114,28 @@ function drawGhostBlock(
   context: CanvasRenderingContext2D,
   left: number,
   top: number,
-  width: number,
-  height: number,
+  size: number,
   type: PieceType,
 ): void {
-  strokeInside(
-    context,
-    left + OUTLINE_WIDTH,
-    top + OUTLINE_WIDTH,
-    width - 2 * OUTLINE_WIDTH,
-    height - 2 * OUTLINE_WIDTH,
-    PIECE_COLORS[type],
-  );
+  const outline = outlinePixels(size);
+  const inner = size - 2 * outline;
+  strokeInside(context, left + outline, top + outline, inner, outline, PIECE_COLORS[type]);
 }
 
 function strokeInside(
   context: CanvasRenderingContext2D,
   left: number,
   top: number,
-  width: number,
-  height: number,
+  size: number,
+  lineWidth: number,
   color: string,
 ): void {
   context.strokeStyle = color;
-  context.lineWidth = OUTLINE_WIDTH;
+  context.lineWidth = lineWidth;
   context.strokeRect(
-    left + OUTLINE_WIDTH / 2,
-    top + OUTLINE_WIDTH / 2,
-    width - OUTLINE_WIDTH,
-    height - OUTLINE_WIDTH,
+    left + lineWidth / 2,
+    top + lineWidth / 2,
+    size - lineWidth,
+    size - lineWidth,
   );
 }
