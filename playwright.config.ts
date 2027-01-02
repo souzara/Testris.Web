@@ -10,6 +10,9 @@ export default defineConfig({
   testDir: 'e2e',
   use: {
     baseURL: URL,
+    // Sem animações: os testes das regras leem o tabuleiro logo após cada comando. Os testes dos
+    // efeitos ligam o movimento normal.
+    contextOptions: { reducedMotion: 'reduce' },
   },
   projects: [
     {

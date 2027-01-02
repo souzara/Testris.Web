@@ -290,3 +290,34 @@ describe('fim de jogo', () => {
     expect(controller.game).toEqual(createGame());
   });
 });
+
+describe('acontecimentos', () => {
+  const types = (controller: GameController) => controller.takeEvents().map(({ type }) => type);
+
+  test('são entregues uma única vez, na ordem, mesmo vários no mesmo avanço', () => {
+    const controller = started();
+    controller.press('left');
+    controller.advance(200);
+    controller.press('rotateRight');
+    controller.press('hardDrop');
+    expect(types(controller)).toEqual(['start', 'move', 'move', 'move', 'rotate', 'lock']);
+    expect(types(controller)).toEqual([]);
+    expect(controller.game.events).toEqual([]);
+  });
+
+  test('verificar se a peça pode mover não gera acontecimento', () => {
+    const controller = started();
+    controller.takeEvents();
+    expect(controller.canMove('left')).toBe(true);
+    controller.press('softDrop');
+    controller.advance(300);
+    expect(types(controller)).toEqual([]);
+  });
+
+  test('o que aconteceu antes da pausa continua na fila', () => {
+    const controller = started();
+    controller.press('left');
+    controller.pause();
+    expect(types(controller)).toEqual(['start', 'move']);
+  });
+});

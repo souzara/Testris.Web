@@ -31,9 +31,27 @@ O comando abre o próprio servidor, na porta 4317. Ele não faz parte do `npm te
 - `src/rules`: regras do jogo. Não depende do desenho, do Canvas nem da página.
 - `src/input`: teclado, gestos do toque, repetição de tecla e avanço do tempo. Também não depende da página.
 - `src/records`: lista de recordes e sua gravação no navegador.
+- `src/effects`: escolha, limites e andamento dos efeitos visuais. Não depende da página.
+- `src/audio`: sons, música e preferências de som. Só `engine.ts` usa o Web Audio.
 - `src/render`: desenho no Canvas e cálculo do tamanho dos blocos.
-- `src/main.ts`: liga as regras, o teclado, o toque, os recordes e o desenho à página.
+- `src/demo`: situações prontas da página de demonstração. Não entra no site publicado.
+- `src/main.ts`: liga as regras, os comandos, os recordes, os efeitos, o som e o desenho à página.
+- `src/style.css`: aparência da página e única definição das cores, que o Canvas também usa.
 - `e2e`: testes de navegador.
+
+## Página de demonstração
+
+Abre o jogo já em uma situação difícil de obter jogando, como um T-Spin tripla ou o nível 15. Serve para conferir efeitos, sons e música, e só existe no servidor de desenvolvimento.
+
+1. Rode `npm run dev`.
+2. Abra `/demo.html` no endereço mostrado e escolha a situação.
+3. Toque em **Continuar** e derrube a peça.
+
+Para abrir no celular, conectado à mesma rede, rode `npm run dev -- --host` e use o endereço de rede mostrado no terminal. Assim, qualquer aparelho da rede acessa o servidor: encerre-o ao terminar.
+
+## Créditos e licenças
+
+A origem dos sons, da música, das fontes e das imagens está em [`CREDITOS.md`](CREDITOS.md).
 
 ## Publicação
 

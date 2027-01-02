@@ -1,4 +1,4 @@
-import { expect, type Page } from '@playwright/test';
+import { expect, type Locator, type Page } from '@playwright/test';
 
 /** Mesma ordem do sorteio em `src/rules/pieces.ts`. */
 export const PIECES = 'IOTSZJL';
@@ -43,6 +43,25 @@ function drawsFor(bag: string[]): number[] {
 
 /** Abre a página com o relógio parado e os grupos de sete peças na ordem dada, em ciclo. */
 export async function openGame(page: Page, ...bags: string[]): Promise<void> {
+  await openPage(page, '/', ready(page), bags);
+}
+
+/**
+ * Abre uma situação da página de demonstração, com o relógio parado, e continua a partida. Falta só
+ * derrubar a peça para a jogada acontecer.
+ */
+export async function openDemo(page: Page, name: string): Promise<void> {
+  await openPage(page, `/?demo=${name}`, paused(page));
+  await page.keyboard.press('p');
+  await expectPlaying(page);
+}
+
+async function openPage(
+  page: Page,
+  path: string,
+  screen: Locator,
+  bags: string[] = [],
+): Promise<void> {
   const start = new Date('2026-01-01T12:00:00Z').getTime();
   await page.clock.install({ time: start });
   await page.addInitScript(
@@ -52,8 +71,8 @@ export async function openGame(page: Page, ...bags: string[]): Promise<void> {
     },
     (bags.length ? bags : ['O']).flatMap((bag) => drawsFor(completeBag(bag))),
   );
-  await page.goto('/');
-  await expect(ready(page)).toBeVisible();
+  await page.goto(path);
+  await expect(screen).toBeVisible();
   await page.clock.pauseAt(start + 60_000);
 }
 
@@ -193,21 +212,19 @@ const MINIATURES: Record<string, string> = {
   '..X/XXX': 'L',
 };
 
-/** Peças mostradas em um painel, de cima para baixo, reconhecidas pela forma, e suas cores. */
+/** Peças de um painel, de cima para baixo, reconhecidas pela forma, com a cor e o lado do bloco. */
 export async function miniatures(
   page: Page,
   panel: '#queue' | '#held',
-): Promise<{ piece: string; color: string }[]> {
+): Promise<{ piece: string; color: string; size: number }[]> {
   const found = await page.locator(panel).evaluate((element, slotCount) => {
     const canvas = element as HTMLCanvasElement;
     const context = canvas.getContext('2d')!;
     const colorAt = (x: number, y: number) => context.getImageData(x, y, 1, 1).data.join();
     const background = colorAt(0, 0);
     const slotHeight = canvas.height / slotCount;
-    // Mesmas proporções do desenho: 18 px no espaço de 100 × 52.
-    const size = Math.floor(Math.min(canvas.width / 5, slotHeight / 2.8));
-    const outline = Math.max(1, Math.round((size * 2) / 27));
-    const slots: { shape: string; color: string }[] = [];
+    const outlineOf = (size: number) => Math.max(1, Math.round((size * 2) / 27));
+    const slots: { shape: string; color: string; size: number }[] = [];
     for (let top = 0; top < canvas.height; top += slotHeight) {
       const xs: number[] = [];
       const ys: number[] = [];
@@ -220,7 +237,14 @@ export async function miniatures(
         }
       }
       if (!xs.length) continue;
-      // Cada bloco tem um contorno na cor do fundo.
+      // A I é quatro vezes mais larga que alta, a O é quadrada, e as demais têm três por dois.
+      const width = Math.max(...xs) - Math.min(...xs) + 1;
+      const height = Math.max(...ys) - Math.min(...ys) + 1;
+      const across = width > 3 * height ? 4 : width > 1.2 * height ? 3 : 2;
+      // O lado do bloco é o que, sem o contorno na cor do fundo, dá a largura encontrada.
+      let size = Math.floor(width / across);
+      while (across * size - 2 * outlineOf(size) < width) size++;
+      const outline = outlineOf(size);
       const [left, upper] = [Math.min(...xs) - outline, Math.min(...ys) - outline];
       const columns = Math.round((Math.max(...xs) + 1 + outline - left) / size);
       const rows = Math.round((Math.max(...ys) + 1 + outline - upper) / size);
@@ -233,11 +257,11 @@ export async function miniatures(
           return 'X';
         }).join(''),
       ).join('/');
-      slots.push({ shape, color });
+      slots.push({ shape, color, size });
     }
     return slots;
   }, panel === '#queue' ? 5 : 1);
-  return found.map(({ shape, color }) => ({ piece: MINIATURES[shape] ?? shape, color }));
+  return found.map(({ shape, color, size }) => ({ piece: MINIATURES[shape] ?? shape, color, size }));
 }
 
 /** Letras das peças mostradas em um painel, de cima para baixo. */

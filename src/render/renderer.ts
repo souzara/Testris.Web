@@ -1,141 +1,145 @@
-import { BOARD_WIDTH, HIDDEN_ROWS } from '../rules/board';
+import type { EffectsEngine } from '../effects/engine';
+import { BOARD_WIDTH, HIDDEN_ROWS, VISIBLE_ROWS } from '../rules/board';
 import { dropPosition, NEXT_COUNT, type GameState } from '../rules/game';
-import { pieceBlocks, type Piece, type PieceType } from '../rules/pieces';
-import { miniatureBlockPixels, outlinePixels } from './scale';
-
-const BACKGROUND_COLOR = '#0f172a';
-
-const PIECE_COLORS: Record<PieceType, string> = {
-  I: '#22d3ee',
-  O: '#facc15',
-  T: '#c084fc',
-  S: '#4ade80',
-  Z: '#f87171',
-  J: '#60a5fa',
-  L: '#fb923c',
-};
+import { pieceBlocks, type PieceType } from '../rules/pieces';
+import type { BlockSet } from './blocks';
+import type { Palette } from './palette';
+import { outlinePixels } from './scale';
 
 const BLOCKED_OPACITY = 0.4;
 
-export function render(context: CanvasRenderingContext2D, game: GameState): void {
-  const size = context.canvas.width / BOARD_WIDTH;
-
-  const drawAt = (draw: typeof drawBlock, x: number, y: number, type: PieceType) => {
-    if (y >= HIDDEN_ROWS) {
-      draw(context, x * size, (y - HIDDEN_ROWS) * size, size, type);
+/** Blocos do jogo, sobre um fundo transparente: os efeitos ficam em outro Canvas, atrás. */
+export function render(
+  context: CanvasRenderingContext2D,
+  blocks: BlockSet,
+  palette: Palette,
+  game: GameState,
+  effects: EffectsEngine,
+): void {
+  const { size } = blocks;
+  const draw = (image: HTMLCanvasElement, x: number, y: number) => {
+    if (y >= 0) {
+      context.drawImage(image, x * size, y * size);
     }
   };
-  const drawPiece = (draw: typeof drawBlock, piece: Piece) => {
-    for (const [x, y] of pieceBlocks(piece)) {
-      drawAt(draw, x, y, piece.type);
-    }
-  };
 
-  clear(context);
+  context.clearRect(0, 0, context.canvas.width, context.canvas.height);
 
-  game.board.forEach((row, y) =>
+  const firstGreyRow = VISIBLE_ROWS - effects.greyRows;
+  game.board.slice(HIDDEN_ROWS).forEach((row, y) =>
     row.forEach((cell, x) => {
       if (cell) {
-        drawAt(drawBlock, x, y, cell);
+        draw(y >= firstGreyRow ? blocks.grey(cell) : blocks.block(cell), x, y);
       }
     }),
   );
-  if (game.piece) {
-    drawPiece(drawGhostBlock, dropPosition(game.board, game.piece));
-    drawPiece(drawBlock, game.piece);
+  drawLanded(context, size, palette.landed, effects);
+
+  const { piece } = game;
+  if (!piece) {
+    return;
+  }
+  for (const [x, y] of pieceBlocks(dropPosition(game.board, piece))) {
+    draw(blocks.ghost(piece.type), x, y - HIDDEN_ROWS);
+  }
+  // A peça desliza até a posição da partida, sempre em pixels inteiros, para não borrar.
+  const left = Math.round(effects.pose.x * size);
+  const top = Math.round((effects.pose.y - HIDDEN_ROWS) * size);
+  for (const [x, y] of pieceBlocks({ ...piece, x: 0, y: 0 })) {
+    context.drawImage(blocks.block(piece.type), left + x * size, top + y * size);
   }
 }
 
-/** Desenha as próximas peças em espaços iguais, com a primeira a entrar no topo. */
+/** Contorno branco, que some, nos blocos que acabaram de se fixar. */
+function drawLanded(
+  context: CanvasRenderingContext2D,
+  size: number,
+  color: string,
+  effects: EffectsEngine,
+): void {
+  const line = outlinePixels(size);
+  context.strokeStyle = color;
+  context.lineWidth = line;
+  for (const effect of effects.timed) {
+    if (effect.kind === 'landed') {
+      context.globalAlpha = 1 - effects.progress(effect);
+      for (const [x, y] of effect.cells) {
+        context.strokeRect(x * size + line * 1.5, y * size + line * 1.5, size - 3 * line, size - 3 * line);
+      }
+    }
+  }
+  context.globalAlpha = 1;
+}
+
+/**
+ * Desenha as próximas peças em espaços iguais, com a primeira a entrar no topo. `offset` é quanto
+ * a fila ainda está abaixo do lugar, em espaços.
+ */
 export function renderQueue(
   context: CanvasRenderingContext2D,
+  blocks: BlockSet,
+  palette: Palette,
   queue: readonly PieceType[],
+  offset: number,
 ): void {
   const slotHeight = context.canvas.height / NEXT_COUNT;
-  clear(context);
+  clear(context, palette);
   queue.slice(0, NEXT_COUNT).forEach((type, index) => {
-    drawMiniature(context, type, index * slotHeight, slotHeight);
+    drawMiniature(context, blocks, type, (index + offset) * slotHeight, slotHeight);
   });
 }
 
 export function renderHeld(
   context: CanvasRenderingContext2D,
+  blocks: BlockSet,
+  palette: Palette,
   type: PieceType | null,
   blocked: boolean,
 ): void {
-  clear(context);
+  clear(context, palette);
   if (type) {
     context.globalAlpha = blocked ? BLOCKED_OPACITY : 1;
-    drawMiniature(context, type, 0, context.canvas.height);
+    drawMiniature(context, blocks, type, 0, context.canvas.height);
     context.globalAlpha = 1;
   }
 }
 
-function clear(context: CanvasRenderingContext2D): void {
-  context.fillStyle = BACKGROUND_COLOR;
+function clear(context: CanvasRenderingContext2D, palette: Palette): void {
+  context.fillStyle = palette.board;
   context.fillRect(0, 0, context.canvas.width, context.canvas.height);
 }
 
 /** Desenha a peça na rotação inicial, centralizada pelo seu tamanho real. */
 function drawMiniature(
   context: CanvasRenderingContext2D,
+  blocks: BlockSet,
   type: PieceType,
   slotTop: number,
   slotHeight: number,
 ): void {
-  const size = miniatureBlockPixels(context.canvas.width, slotHeight);
-  const blocks = pieceBlocks({ type, rotation: '0', x: 0, y: 0 });
-  const columns = blocks.map(([x]) => x);
-  const rows = blocks.map(([, y]) => y);
+  const { size } = blocks;
+  const cells = pieceBlocks({ type, rotation: '0', x: 0, y: 0 });
+  const columns = cells.map(([x]) => x);
+  const rows = cells.map(([, y]) => y);
   const centered = (space: number, values: number[]) =>
     Math.round((space - (Math.min(...values) + Math.max(...values) + 1) * size) / 2);
   const left = centered(context.canvas.width, columns);
   const top = Math.round(slotTop) + centered(slotHeight, rows);
-  for (const [x, y] of blocks) {
-    drawBlock(context, left + x * size, top + y * size, size, type);
+  for (const [x, y] of cells) {
+    context.drawImage(blocks.block(type), left + x * size, top + y * size);
   }
 }
 
-/** O contorno fica dentro do bloco, na cor do fundo, e o separa dos vizinhos. */
-function drawBlock(
-  context: CanvasRenderingContext2D,
-  left: number,
-  top: number,
-  size: number,
-  type: PieceType,
-): void {
-  context.fillStyle = PIECE_COLORS[type];
-  context.fillRect(left, top, size, size);
-  strokeInside(context, left, top, size, outlinePixels(size), BACKGROUND_COLOR);
-}
-
-/** Só o contorno, na cor da peça, recuado para manter a separação entre os blocos. */
-function drawGhostBlock(
-  context: CanvasRenderingContext2D,
-  left: number,
-  top: number,
-  size: number,
-  type: PieceType,
-): void {
-  const outline = outlinePixels(size);
-  const inner = size - 2 * outline;
-  strokeInside(context, left + outline, top + outline, inner, outline, PIECE_COLORS[type]);
-}
-
-function strokeInside(
-  context: CanvasRenderingContext2D,
-  left: number,
-  top: number,
-  size: number,
-  lineWidth: number,
-  color: string,
-): void {
-  context.strokeStyle = color;
-  context.lineWidth = lineWidth;
-  context.strokeRect(
-    left + lineWidth / 2,
-    top + lineWidth / 2,
-    size - lineWidth,
-    size - lineWidth,
-  );
+/** Fundo do tabuleiro, com a grade. */
+export function renderGrid(context: CanvasRenderingContext2D, palette: Palette, size: number): void {
+  const { width, height } = context.canvas;
+  const line = Math.max(1, Math.round(size / 27));
+  clear(context, palette);
+  context.fillStyle = palette.grid;
+  for (let x = 1; x < BOARD_WIDTH; x++) {
+    context.fillRect(x * size, 0, line, height);
+  }
+  for (let y = 1; y < VISIBLE_ROWS; y++) {
+    context.fillRect(0, y * size, width, line);
+  }
 }

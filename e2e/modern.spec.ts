@@ -259,6 +259,11 @@ test.describe('painéis ao longo da partida', () => {
       const found: Record<string, { x: number; y: number; width: number; height: number }> = {};
       for (const id of ['game', 'held', 'held-state', 'play-name', 'play-bonus', 'combo', 'queue', 'scoreboard']) {
         found[id] = (await page.locator(`#${id}`).boundingBox())!;
+        // O fundo dos textos da jogada tem a largura do texto. Ele não pode chegar ao tabuleiro.
+        if (['play-name', 'play-bonus', 'combo'].includes(id)) {
+          expect(found[id].x + found[id].width, id).toBeLessThanOrEqual(found.game.x);
+          found[id].width = 0;
+        }
       }
       return found;
     };

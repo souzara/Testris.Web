@@ -18,7 +18,17 @@ test('o contorno acompanha o bloco e nunca some', () => {
   expect([1, 18, 27, 40, 54, 81].map(outlinePixels)).toEqual([1, 1, 2, 3, 4, 6]);
 });
 
-test('as miniaturas mantêm 18 px no espaço de 100 × 52', () => {
-  expect(miniatureBlockPixels(100, 52)).toBe(18);
-  expect(miniatureBlockPixels(90, 42)).toBe(15);
+test.each([
+  [1, 18],
+  [1.25, 23],
+  [1.5, 27],
+  [2, 36],
+  [2.625, 47],
+  [3, 54],
+])('em %s×, as miniaturas têm blocos de 18 px de CSS, que cabem na fila do celular', (density, expected) => {
+  const block = miniatureBlockPixels(density);
+  expect(block).toBe(expected);
+  // A I tem quatro colunas e as demais, duas linhas, em espaços de 90 × 42 px.
+  expect(4 * block).toBeLessThanOrEqual(90 * density);
+  expect(2 * block).toBeLessThanOrEqual(42 * density);
 });
